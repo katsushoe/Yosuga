@@ -1,0 +1,94 @@
+﻿using System.IO.Pipes;
+using System.Text.Json;
+
+namespace Yosuga.Server.Control;
+
+public sealed class ControlPipe(string name, string installId, ServerLifecycle lifecycle,
+    IHostApplicationLifetime lifetime, ILogger<ControlPipe> logger) : BackgroundService
+{
+    public static string Name(string sid) => $"Yosuga.Control.{sid}";
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            var stop = false;
+            try
+            {
+                await pipe.WaitForConnectionAsync(stoppingToken);
+                using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                requestCancellation.CancelAfter(TimeSpan.FromSeconds(5));
+                var requestToken = requestCancellation.Token;
+                var (response, stopRequested) = Process(await ReadLineAsync(pipe, requestToken));
+                stop = stopRequested;
+                await pipe.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(response), requestToken);
+                await pipe.WriteAsync("\n"u8.ToArray(), requestToken);
+                await pipe.FlushAsync(requestToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            catch (OperationCanceledException) { }
+            catch (IOException ex) { logger.LogDebug(ex, "Control client disconnected"); }
+            catch (JsonException ex) { logger.LogDebug(ex, "Invalid control request"); }
+            finally
+            {
+                if (stop)
+                    await StopAfterDrainAsync();
+            }
+        }
+    }
+
+    private (object Response, bool Stop) Process(byte[] request)
+    {
+        using var json = JsonDocument.Parse(request);
+        var root = json.RootElement;
+        var id = ReadString(root, "request_id");
+        if (!Guid.TryParse(id, out _))
+            return (Error(id, "INVALID_ARGUMENT"), false);
+        if (ReadString(root, "install_id") != installId)
+            return (Error(id, "INSTALLATION_CONFLICT"), false);
+        var command = ReadString(root, "command");
+        switch (command)
+        {
+            case "status": break;
+            case "pause" when lifecycle.SetPaused(true): break;
+            case "resume" when lifecycle.SetPaused(false): break;
+            case "stop":
+                _ = lifecycle.StopAsync();
+                break;
+            case "pause" or "resume": return (Error(id, "SERVER_STOPPING"), false);
+            default: return (Error(id, "INVALID_ARGUMENT"), false);
+        }
+        return (new { request_id = id, success = true, data = new { state = lifecycle.State.ToString() },
+            error = (object?)null }, command == "stop");
+    }
+
+    private async Task StopAfterDrainAsync()
+    {
+        await lifecycle.StopAsync();
+        lifetime.StopApplication();
+    }
+
+    private static string? ReadString(JsonElement root, string property) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty(property, out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static object Error(string? id, string code) =>
+        new { request_id = id, success = false, data = (object?)null, error = new { code, message = code } };
+
+    private static async Task<byte[]> ReadLineAsync(Stream stream, CancellationToken token)
+    {
+        using var result = new MemoryStream();
+        var buffer = new byte[1024];
+        while (true)
+        {
+            var count = await stream.ReadAsync(buffer, token);
+            if (count == 0) throw new IOException("Incomplete control message.");
+            var end = Array.IndexOf(buffer, (byte)'\n', 0, count);
+            result.Write(buffer, 0, end >= 0 ? end : count);
+            if (result.Length > 16 * 1024) throw new IOException("Control message exceeds limit.");
+            if (end >= 0) return result.ToArray();
+        }
+    }
+}

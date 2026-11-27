@@ -1,0 +1,104 @@
+﻿using System.Net;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text.Json;
+using Yosuga.Server.Persistence;
+
+namespace Yosuga.Server.Control;
+
+[SupportedOSPlatform("windows")]
+internal static class InstalledServer
+{
+    public static void Run(string root)
+    {
+        var installRoot = Path.GetFullPath(root);
+        using var identity = WindowsIdentity.GetCurrent();
+        var sid = identity.User ?? throw new InvalidOperationException("WINDOWS_IDENTITY_MISSING");
+        var security = new MutexSecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new MutexAccessRule(sid, MutexRights.FullControl, AccessControlType.Allow));
+        using var mutex = MutexAcl.Create(false, $@"Global\Yosuga.Server.{sid.Value}", out _, security);
+        try
+        {
+            if (!mutex.WaitOne(0))
+                throw new InvalidOperationException("SERVER_ALREADY_RUNNING");
+        }
+        catch (AbandonedMutexException)
+        {
+            // The current thread now owns the mutex.
+        }
+
+        try
+        {
+            RunOwned(installRoot, sid.Value);
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
+    }
+
+    private static void RunOwned(string installRoot, string sid)
+    {
+        var port = ReadPort(installRoot);
+        var authority = $"127.0.0.1:{port}";
+        var database = new YosugaDatabase(Path.Combine(installRoot, "data", "yosuga.db"));
+        var installId = InstallDatabase.Initialize(installRoot, database);
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
+        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = Timeout.InfiniteTimeSpan);
+        builder.Services.AddSingleton(database);
+        builder.Services.AddSingleton<RecordStore>();
+        builder.Services.AddSingleton<ServerLifecycle>();
+        builder.Services.AddHostedService(services => new ControlPipe(ControlPipe.Name(sid), installId,
+            services.GetRequiredService<ServerLifecycle>(), services.GetRequiredService<IHostApplicationLifetime>(),
+            services.GetRequiredService<ILogger<ControlPipe>>()));
+
+        var app = builder.Build();
+        var lifecycle = app.Services.GetRequiredService<ServerLifecycle>();
+        app.Lifetime.ApplicationStarted.Register(lifecycle.Start);
+        app.Lifetime.ApplicationStopping.Register(() => _ = lifecycle.StopAsync());
+        app.Lifetime.ApplicationStopped.Register(lifecycle.MarkStopped);
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Host.Value != authority ||
+                context.Request.Headers.TryGetValue("Origin", out var origin) &&
+                (origin.Count != 1 || origin[0] != $"http://{authority}"))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            using var lease = lifecycle.TryEnter(isMcp: context.Request.Path.StartsWithSegments("/mcp"));
+            if (lease is null)
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return;
+            }
+            await next(context);
+        });
+        app.MapGet("/healthz", () => TypedResults.Ok(new { status = "ok" }));
+        app.Run();
+    }
+
+    private static int ReadPort(string root)
+    {
+        const int defaultPort = 18765;
+        var path = Path.Combine(root, "config", "settings.json");
+        if (!File.Exists(path))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+            JsonSerializer.Serialize(file, new { server = new { port = defaultPort } });
+            return defaultPort;
+        }
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        if (document.RootElement.ValueKind != JsonValueKind.Object ||
+            !document.RootElement.TryGetProperty("server", out var server) ||
+            server.ValueKind != JsonValueKind.Object ||
+            !server.TryGetProperty("port", out var port) || port.ValueKind != JsonValueKind.Number ||
+            !port.TryGetInt32(out var value) || value is < 1 or > 65535)
+            throw new InvalidOperationException("CONFIG_INVALID");
+        return value;
+    }
+}

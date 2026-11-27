@@ -1,0 +1,94 @@
+﻿using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Yosuga.Core;
+
+namespace Yosuga.Server.Persistence;
+
+public sealed partial class RecordStore
+{
+    public void ChangeFieldValidation(string collectionId, string fieldId, bool required, JsonElement defaultValue) =>
+        Write((db, tx) =>
+        {
+            var field = FindField(db, tx, collectionId, fieldId);
+            var value = FieldValues.Normalize(field.Kind, defaultValue, false,
+                field.Options.Select(o => o.Id).ToArray());
+            if (required)
+            {
+                using var missing = Command(db, tx, """
+                    SELECT r.Id FROM Records r WHERE r.CollectionId=$c AND NOT EXISTS (
+                        SELECT 1 FROM RecordValues v WHERE v.RecordId=r.Id AND v.FieldId=$f)
+                    """, ("$c", collectionId), ("$f", fieldId));
+                using var reader = missing.ExecuteReader();
+                var records = new List<string>();
+                while (reader.Read()) records.Add(reader.GetString(0));
+                reader.Close();
+                if (value is null && records.Count > 0)
+                    throw new InvalidOperationException("REQUIRED_VALUE_WOULD_BE_NULL");
+                foreach (var record in records)
+                    SetAndTouch(db, tx, collectionId, record, fieldId, value);
+            }
+            return Execute(db, tx, "UPDATE Fields SET IsRequired=$required,DefaultValueJson=$v WHERE Id=$f",
+                ("$required", required), ("$v", value), ("$f", fieldId));
+        });
+
+    public void DeleteOption(string collectionId, string fieldId, string optionId) =>
+        Write((db, tx) =>
+        {
+            var field = FindField(db, tx, collectionId, fieldId);
+            if (field.Kind is not (FieldKind.SingleSelect or FieldKind.MultiSelect) ||
+                !field.Options.Any(o => o.Id == optionId))
+                throw new ArgumentException("INVALID_ARGUMENT", nameof(optionId));
+            var options = field.Options.Where(o => o.Id != optionId).ToArray();
+            var changes = new List<(string Record, string? Value)>();
+            using (var query = Command(db, tx, "SELECT RecordId,ValueJson FROM RecordValues WHERE FieldId=$f",
+                ("$f", fieldId)))
+            using (var reader = query.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    var original = reader.GetString(1);
+                    var updated = RemoveOption(original, field.Kind, optionId);
+                    if (updated == original)
+                        continue;
+                    if (updated is null && field.Required)
+                        throw new InvalidOperationException("REQUIRED_VALUE_WOULD_BE_NULL");
+                    changes.Add((reader.GetString(0), updated));
+                }
+            }
+            foreach (var (record, value) in changes)
+                SetAndTouch(db, tx, collectionId, record, fieldId, value);
+            return Execute(db, tx, "UPDATE Fields SET OptionsJson=$o,DefaultValueJson=$v WHERE Id=$f",
+                ("$o", JsonSerializer.Serialize(options, JsonSerializerOptions.Web)),
+                ("$v", RemoveOption(field.DefaultValue, field.Kind, optionId)), ("$f", fieldId));
+        });
+
+    private static StoredField FindField(SqliteConnection db, SqliteTransaction tx, string collection, string field)
+    {
+        RequireCollection(db, tx, collection);
+        return ReadFields(db, tx, collection).Find(item => item.Id == field)
+            ?? throw new KeyNotFoundException("FIELD_NOT_FOUND");
+    }
+
+    private static string? RemoveOption(string? json, FieldKind kind, string removed)
+    {
+        if (json is null)
+            return null;
+        using var document = JsonDocument.Parse(json);
+        var value = document.RootElement;
+        if (kind == FieldKind.SingleSelect)
+            return value.GetString() == removed ? null : json;
+        var ids = value.EnumerateArray().Select(v => v.GetString()).ToArray();
+        if (!ids.Contains(removed))
+            return json;
+        var kept = ids.Where(id => id != removed).ToArray();
+        return kept.Length == 0 ? null : JsonSerializer.Serialize(kept);
+    }
+
+    private static void SetAndTouch(SqliteConnection db, SqliteTransaction tx, string collectionId,
+        string recordId, string fieldId, string? value)
+    {
+        if (SetValue(db, tx, collectionId, recordId, fieldId, value) > 0)
+            Execute(db, tx, "UPDATE Records SET UpdatedAt=$now WHERE Id=$r",
+                ("$now", Timestamp()), ("$r", recordId));
+    }
+}
