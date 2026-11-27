@@ -1,0 +1,6 @@
+.local/
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+TestResults/

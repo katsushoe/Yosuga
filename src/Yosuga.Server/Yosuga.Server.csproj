@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><AssemblyName>Yosuga</AssemblyName></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Yosuga.Core/Yosuga.Core.csproj" /></ItemGroup>
+</Project>
