@@ -2,18 +2,20 @@
 
 [English](README.md)
 
-Yosugaは、構造化されたデータを管理するWindowsアプリです。開発用ソリューションには、ASP.NET CoreのヘルスチェックとReactの起動画面があります。
+Yosugaは、構造化されたデータを管理するWindowsアプリです。
 
-.NET 10 SDKとNode.js 22.12以降の22系、または24以降を用意し、リポジトリのルートでPowerShellから実行します。
+.NET 10 SDKとNode.js 22.12以降の22系、または24以降を用意し、リポジトリのルートでPowerShellから実行します。サーバーのビルドがWeb UIのビルド結果を取り込むため、先にWeb UIをビルドします。
 
 ```powershell
-dotnet restore Yosuga.sln --locked-mode
-dotnet test Yosuga.sln -c Release --no-restore
 npm.cmd --prefix web/Yosuga.WebUI ci
 npm.cmd --prefix web/Yosuga.WebUI run build
+dotnet restore Yosuga.sln --locked-mode
+dotnet test Yosuga.sln -c Release --no-restore
 ```
 
-テストはサーバーの `GET /healthz` を確認します。フロントエンドのビルド結果は `web/Yosuga.WebUI/dist` に出力します。
+Web UIのビルド結果は `web/Yosuga.WebUI/dist` に出力され、サーバーの出力先の `webui` フォルダーへコピーされます。インストール構成のサーバーは、このWeb UIを `http://127.0.0.1:<port>/` で配信します。画面では、Collectionの追加・編集・削除・並び替え、Fieldと選択肢の管理、セルの直接編集、キーワード検索とフィルター、並び替え、ページ移動、列の表示・順序・幅の保存ができます。
+
+Web UIだけを開発するときは、起動中のサーバーを `YOSUGA_SERVER`（既定は `http://127.0.0.1:18765`）で指定し、`npm.cmd --prefix web/Yosuga.WebUI run dev` を実行します。
 
 Windowsのインストール構成でサーバーは設定したポートの `127.0.0.1` に待ち受けます。Web APIは `/api/v1`、MCP Streamable HTTPは `/mcp` です。Web APIとMCPは同じSQLiteデータを使います。[操作とJSON Schema](src/Yosuga.Server/Api/api-v1.schema.json)
 

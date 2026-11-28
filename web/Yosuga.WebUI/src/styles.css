@@ -1,0 +1,44 @@
+html, body, #root { height: 100%; }
+body { margin: 0; }
+
+.yosuga-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.yosuga-table th, .yosuga-table td {
+  position: relative;
+  border-right: 1px solid var(--yosuga-grid);
+  border-bottom: 1px solid var(--yosuga-grid);
+  padding: 0;
+  vertical-align: top;
+  overflow: hidden;
+}
+.yosuga-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--yosuga-header);
+  font-weight: 600;
+  text-align: left;
+  user-select: none;
+}
+.yosuga-table th.drop-target { box-shadow: inset 3px 0 0 var(--yosuga-accent); }
+.yosuga-resizer {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+.yosuga-resizer:hover, .yosuga-resizer.active { background: var(--yosuga-accent); }
+.yosuga-cell {
+  min-height: 32px;
+  padding: 6px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.yosuga-cell:focus-visible { outline: 2px solid var(--yosuga-accent); outline-offset: -2px; }
+.yosuga-cell.saving { opacity: 0.6; }
+.yosuga-cell.failed { box-shadow: inset 0 0 0 2px var(--yosuga-error); }
+.yosuga-cell.readonly { cursor: default; color: var(--yosuga-muted); }
+.drag-over { box-shadow: inset 0 2px 0 var(--yosuga-accent); }

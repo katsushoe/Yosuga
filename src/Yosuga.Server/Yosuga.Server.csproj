@@ -7,4 +7,9 @@
     <EmbeddedResource Include="Api/api-v1.schema.json" LogicalName="Yosuga.Api.V1" />
     <EmbeddedResource Include="Persistence/InitialSchema.sql" LogicalName="Yosuga.Persistence.InitialSchema.sql" />
   </ItemGroup>
+  <!-- Run `npm run build` in web/Yosuga.WebUI first; the built UI is copied into wwwroot. -->
+  <ItemGroup Condition="Exists('../../web/Yosuga.WebUI/dist/index.html')">
+    <None Include="../../web/Yosuga.WebUI/dist/**" Link="webui/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

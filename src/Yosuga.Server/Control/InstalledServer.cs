@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -51,7 +51,10 @@ internal static class InstalledServer
         var authority = $"127.0.0.1:{port}";
         var database = new YosugaDatabase(Path.Combine(installRoot, "data", "yosuga.db"));
         var installId = InstallDatabase.Initialize(installRoot, database);
-        var builder = WebApplication.CreateBuilder();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            ContentRootPath = AppContext.BaseDirectory, WebRootPath = "webui"
+        });
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = Timeout.InfiniteTimeSpan);
         builder.Services.AddSingleton(database);
@@ -88,6 +91,7 @@ internal static class InstalledServer
             }
             await next(context);
         });
+        app.UseYosugaWebUi();
         app.MapGet("/healthz", () => TypedResults.Ok(new { status = "ok" }));
         app.MapYosugaApi();
         app.Run();

@@ -2,18 +2,20 @@
 
 [日本語](README.ja.md)
 
-Yosuga is a Windows application for managing structured collections. The development solution includes an ASP.NET Core health endpoint and a React entry point.
+Yosuga is a Windows application for managing structured collections.
 
-Use the .NET 10 SDK and Node.js 22.12+ (22.x) or 24+. Run the following from the repository root in PowerShell.
+Use the .NET 10 SDK and Node.js 22.12+ (22.x) or 24+. Run the following from the repository root in PowerShell. Build the Web UI first, because the server build includes its output.
 
 ```powershell
-dotnet restore Yosuga.sln --locked-mode
-dotnet test Yosuga.sln -c Release --no-restore
 npm.cmd --prefix web/Yosuga.WebUI ci
 npm.cmd --prefix web/Yosuga.WebUI run build
+dotnet restore Yosuga.sln --locked-mode
+dotnet test Yosuga.sln -c Release --no-restore
 ```
 
-The test checks the server's `GET /healthz` response. The frontend build writes its output to `web/Yosuga.WebUI/dist`.
+The Web UI build writes to `web/Yosuga.WebUI/dist`, which is copied to the `webui` folder in the server output. An installed server serves it at `http://127.0.0.1:<port>/`. The UI creates, edits, deletes and reorders Collections, manages Fields and options, edits cells in place, and provides keyword search, filters, sorting, paging, and saved column visibility, order and width.
+
+To work on the Web UI alone, point `YOSUGA_SERVER` at a running server (default `http://127.0.0.1:18765`) and run `npm.cmd --prefix web/Yosuga.WebUI run dev`.
 
 In a Windows installation, the server listens on `127.0.0.1` at the configured port. The Web API uses `/api/v1` and MCP Streamable HTTP uses `/mcp`. Both operate on the same SQLite data. [Operations and JSON Schema](src/Yosuga.Server/Api/api-v1.schema.json)
 
