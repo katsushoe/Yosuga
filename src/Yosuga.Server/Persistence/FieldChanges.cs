@@ -73,7 +73,7 @@ public sealed partial class RecordStore
     {
         if (field.Options.Any(o => o.Id != option.Id &&
             o.Name.Equals(option.Name, StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException("INVALID_ARGUMENT", nameof(option));
+            throw new ArgumentException("DUPLICATE_OPTION_NAME", nameof(option));
     }
 
     private static void SaveOptions(SqliteConnection db, SqliteTransaction tx, string fieldId,
@@ -82,12 +82,19 @@ public sealed partial class RecordStore
             ("$value", JsonSerializer.Serialize(options, JsonSerializerOptions.Web)), ("$id", fieldId));
 
     public void ChangeFieldValidation(string collectionId, string fieldId, bool required, JsonElement defaultValue) =>
+        UpdateField(collectionId, fieldId, null, null, required, defaultValue);
+
+    public void UpdateField(string collectionId, string fieldId, string? name, string? description,
+        bool? required, JsonElement? defaultValue) =>
         Write((db, tx) =>
         {
             var field = FindField(db, tx, collectionId, fieldId);
-            var value = FieldValues.Normalize(field.Kind, defaultValue, false,
-                field.Options.Select(o => o.Id).ToArray());
-            if (required)
+            var actualRequired = required ?? field.Required;
+            var normalizedName = name is null ? null : FieldValues.NormalizeName(name);
+            var value = defaultValue is { } specified
+                ? FieldValues.Normalize(field.Kind, specified, false, field.Options.Select(o => o.Id).ToArray())
+                : field.DefaultValue;
+            if (actualRequired && !field.Required)
             {
                 using var missing = Command(db, tx, """
                     SELECT r.Id FROM Records r WHERE r.CollectionId=$c AND NOT EXISTS (
@@ -102,8 +109,12 @@ public sealed partial class RecordStore
                 foreach (var record in records)
                     SetAndTouch(db, tx, collectionId, record, fieldId, value);
             }
-            return Execute(db, tx, "UPDATE Fields SET IsRequired=$required,DefaultValueJson=$v WHERE Id=$f",
-                ("$required", required), ("$v", value), ("$f", fieldId));
+            return Execute(db, tx, """
+                UPDATE Fields SET IsRequired=$required,DefaultValueJson=$v,Name=COALESCE($name,Name),
+                NameKey=COALESCE($key,NameKey),Description=COALESCE($description,Description) WHERE Id=$f
+                """, ("$required", actualRequired), ("$v", value), ("$f", fieldId),
+                ("$name", normalizedName), ("$key", normalizedName?.ToUpperInvariant()),
+                ("$description", description));
         });
 
     public void DeleteOption(string collectionId, string fieldId, string optionId) =>

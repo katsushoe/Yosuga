@@ -11,6 +11,21 @@ public sealed record RecordPage(IReadOnlyList<StoredRecord> Items, int? NextOffs
 
 public sealed partial class RecordStore
 {
+    public StoredRecord GetRecord(string collectionId, string recordId)
+    {
+        using var db = database.Open();
+        using var tx = db.BeginTransaction(deferred: true);
+        RequireCollection(db, tx, collectionId);
+        var fields = ReadFields(db, tx, collectionId);
+        using var command = Command(db, tx, """
+            SELECT r.Id,r.CreatedAt,r.UpdatedAt,(
+                SELECT json_group_object(FieldId,json(ValueJson)) FROM RecordValues WHERE RecordId=r.Id
+            ) FROM Records r WHERE r.CollectionId=$c AND r.Id=$r
+            """, ("$c", collectionId), ("$r", recordId));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? DecodeRecord(reader, fields) : throw new KeyNotFoundException("RECORD_NOT_FOUND");
+    }
+
     public RecordPage Search(string collectionId, string? keyword = null,
         IReadOnlyList<RecordFilter>? filters = null, RecordSort? sort = null, int offset = 0, int limit = 100)
     {
@@ -62,17 +77,20 @@ public sealed partial class RecordStore
         using var reader = command.ExecuteReader();
         var records = new List<StoredRecord>();
         while (reader.Read())
-        {
-            var stored = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(reader.GetString(3))!;
-            var values = fields.ToDictionary(f => f.Id,
-                f => stored.TryGetValue(f.Id, out var value) ? (JsonElement?)value : null);
-            records.Add(new StoredRecord(reader.GetString(0), reader.GetString(1), reader.GetString(2), values));
-        }
+            records.Add(DecodeRecord(reader, fields));
         if (records.Count <= limit)
             return new RecordPage(records, null);
 
         records.RemoveAt(limit);
         return new RecordPage(records, offset <= int.MaxValue - limit ? offset + limit : null);
+    }
+
+    private static StoredRecord DecodeRecord(SqliteDataReader reader, IReadOnlyList<StoredField> fields)
+    {
+        var stored = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(reader.GetString(3))!;
+        var values = fields.ToDictionary(f => f.Id,
+            f => stored.TryGetValue(f.Id, out var value) ? (JsonElement?)value : null);
+        return new StoredRecord(reader.GetString(0), reader.GetString(1), reader.GetString(2), values);
     }
 
     private static RecordSort ReadDefaultSort(SqliteConnection db, SqliteTransaction tx, string collectionId)

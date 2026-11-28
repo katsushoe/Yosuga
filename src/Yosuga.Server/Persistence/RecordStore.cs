@@ -12,7 +12,7 @@ public sealed record StoredRecord(string Id, string CreatedAt, string UpdatedAt,
     IReadOnlyDictionary<string, JsonElement?> Values);
 public sealed record RecordPatch(string Id, IReadOnlyDictionary<string, JsonElement> Values);
 
-public sealed partial class RecordStore(YosugaDatabase database)
+public sealed partial class RecordStore(YosugaDatabase database, CancellationToken cancellation = default)
 {
     public string CreateCollection(string name, string? description = null) =>
         Write((db, tx) =>
@@ -177,9 +177,11 @@ public sealed partial class RecordStore(YosugaDatabase database)
 
     private T Write<T>(Func<SqliteConnection, SqliteTransaction, T> operation)
     {
+        cancellation.ThrowIfCancellationRequested();
         using var db = database.Open();
         using var transaction = db.BeginTransaction();
         var result = operation(db, transaction);
+        cancellation.ThrowIfCancellationRequested();
         transaction.Commit();
         return result;
     }

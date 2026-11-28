@@ -3,6 +3,8 @@
   <ItemGroup><ProjectReference Include="../Yosuga.Core/Yosuga.Core.csproj" /></ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="1.0.0" />
+    <EmbeddedResource Include="Api/api-v1.schema.json" LogicalName="Yosuga.Api.V1" />
     <EmbeddedResource Include="Persistence/InitialSchema.sql" LogicalName="Yosuga.Persistence.InitialSchema.sql" />
   </ItemGroup>
 </Project>

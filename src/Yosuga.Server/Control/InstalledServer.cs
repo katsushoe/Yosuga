@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
+using Yosuga.Server.Api;
 using Yosuga.Server.Persistence;
 
 namespace Yosuga.Server.Control;
@@ -54,8 +55,8 @@ internal static class InstalledServer
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = Timeout.InfiniteTimeSpan);
         builder.Services.AddSingleton(database);
-        builder.Services.AddSingleton<RecordStore>();
         builder.Services.AddSingleton<ServerLifecycle>();
+        builder.Services.AddYosugaApi();
         builder.Services.AddHostedService(services => new ControlPipe(ControlPipe.Name(sid), installId,
             services.GetRequiredService<ServerLifecycle>(), services.GetRequiredService<IHostApplicationLifetime>(),
             services.GetRequiredService<ILogger<ControlPipe>>()));
@@ -74,7 +75,12 @@ internal static class InstalledServer
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
-            using var lease = lifecycle.TryEnter(isMcp: context.Request.Path.StartsWithSegments("/mcp"));
+            if (context.Request.Path.StartsWithSegments("/mcp"))
+            {
+                await next(context);
+                return;
+            }
+            using var lease = lifecycle.TryEnter(isMcp: false);
             if (lease is null)
             {
                 context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
@@ -83,6 +89,7 @@ internal static class InstalledServer
             await next(context);
         });
         app.MapGet("/healthz", () => TypedResults.Ok(new { status = "ok" }));
+        app.MapYosugaApi();
         app.Run();
     }
 
