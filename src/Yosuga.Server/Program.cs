@@ -1,12 +1,15 @@
 ﻿using Yosuga.Server.Control;
 
-if (args is ["--install-root", var installRoot])
+if (args is [("--install-root" or "--start"), var installRoot])
 {
     if (!OperatingSystem.IsWindows())
         throw new PlatformNotSupportedException("Installed mode requires Windows.");
     try
     {
-        InstalledServer.Run(installRoot);
+        if (args[0] == "--start")
+            ServerLauncher.Start(installRoot);
+        else
+            InstalledServer.Run(installRoot);
     }
     catch (Exception exception)
     {

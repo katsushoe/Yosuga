@@ -6,6 +6,81 @@ namespace Yosuga.Server.Persistence;
 
 public sealed partial class RecordStore
 {
+    public SelectOption AddOption(string collectionId, string fieldId, string name) =>
+        Write((db, tx) =>
+        {
+            var field = RequireSelectField(db, tx, collectionId, fieldId);
+            var option = new SelectOption(Guid.NewGuid().ToString(), FieldValues.NormalizeName(name));
+            ValidateOptionName(field, option);
+            SaveOptions(db, tx, fieldId, [..field.Options, option]);
+            return option;
+        });
+
+    public SelectOption RenameOption(string collectionId, string fieldId, string optionId, string name) =>
+        Write((db, tx) =>
+        {
+            var field = RequireSelectField(db, tx, collectionId, fieldId);
+            if (!field.Options.Any(option => option.Id == optionId))
+                throw new KeyNotFoundException("OPTION_NOT_FOUND");
+            var renamed = new SelectOption(optionId, FieldValues.NormalizeName(name));
+            ValidateOptionName(field, renamed);
+            SaveOptions(db, tx, fieldId, field.Options.Select(o => o.Id == optionId ? renamed : o).ToArray());
+            return renamed;
+        });
+
+    public void ReorderOptions(string collectionId, string fieldId, IReadOnlyList<string> optionIds) =>
+        Write((db, tx) =>
+        {
+            var field = RequireSelectField(db, tx, collectionId, fieldId);
+            var byId = field.Options.ToDictionary(option => option.Id);
+            RequirePermutation(byId.Keys.ToArray(), optionIds);
+            var options = optionIds.Select(id => byId[id]).ToArray();
+            SaveOptions(db, tx, fieldId, options);
+            if (field.Kind != FieldKind.MultiSelect)
+                return options.Length;
+
+            // Selection order is part of the serialized value. Reorder existing selections too.
+            var values = new List<(string RecordId, string Value)>();
+            using (var query = Command(db, tx, "SELECT RecordId,ValueJson FROM RecordValues WHERE FieldId=$id",
+                ("$id", fieldId)))
+            using (var reader = query.ExecuteReader())
+                while (reader.Read())
+                    values.Add((reader.GetString(0), reader.GetString(1)));
+
+            foreach (var (recordId, value) in values)
+                SetValue(db, tx, collectionId, recordId, fieldId, NormalizeSelection(value, optionIds));
+            if (field.DefaultValue is not null)
+                Execute(db, tx, "UPDATE Fields SET DefaultValueJson=$value WHERE Id=$id",
+                    ("$value", NormalizeSelection(field.DefaultValue, optionIds)), ("$id", fieldId));
+            return options.Length;
+        });
+
+    private static string? NormalizeSelection(string json, IReadOnlyList<string> options)
+    {
+        using var document = JsonDocument.Parse(json);
+        return FieldValues.Normalize(FieldKind.MultiSelect, document.RootElement, false, options);
+    }
+
+    private static StoredField RequireSelectField(SqliteConnection db, SqliteTransaction tx,
+        string collectionId, string fieldId)
+    {
+        var field = FindField(db, tx, collectionId, fieldId);
+        return field.Kind is FieldKind.SingleSelect or FieldKind.MultiSelect
+            ? field : throw new ArgumentException("INVALID_ARGUMENT", nameof(fieldId));
+    }
+
+    private static void ValidateOptionName(StoredField field, SelectOption option)
+    {
+        if (field.Options.Any(o => o.Id != option.Id &&
+            o.Name.Equals(option.Name, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("INVALID_ARGUMENT", nameof(option));
+    }
+
+    private static void SaveOptions(SqliteConnection db, SqliteTransaction tx, string fieldId,
+        IReadOnlyList<SelectOption> options) =>
+        Execute(db, tx, "UPDATE Fields SET OptionsJson=$value WHERE Id=$id",
+            ("$value", JsonSerializer.Serialize(options, JsonSerializerOptions.Web)), ("$id", fieldId));
+
     public void ChangeFieldValidation(string collectionId, string fieldId, bool required, JsonElement defaultValue) =>
         Write((db, tx) =>
         {

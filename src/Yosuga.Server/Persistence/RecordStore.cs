@@ -7,7 +7,7 @@ namespace Yosuga.Server.Persistence;
 
 public sealed record SelectOption(string Id, string Name);
 public sealed record StoredField(string Id, FieldKind Kind, bool Required, string? DefaultValue,
-    IReadOnlyList<SelectOption> Options);
+    IReadOnlyList<SelectOption> Options, string Name, string Description);
 public sealed record StoredRecord(string Id, string CreatedAt, string UpdatedAt,
     IReadOnlyDictionary<string, JsonElement?> Values);
 public sealed record RecordPatch(string Id, IReadOnlyDictionary<string, JsonElement> Values);
@@ -29,7 +29,7 @@ public sealed partial class RecordStore(YosugaDatabase database)
         });
 
     public StoredField CreateField(string collectionId, string name, FieldKind kind, bool required,
-        JsonElement? defaultValue = null, IReadOnlyList<string>? optionNames = null) =>
+        JsonElement? defaultValue = null, IReadOnlyList<string>? optionNames = null, string? description = null) =>
         Write((db, tx) =>
         {
             RequireCollection(db, tx, collectionId);
@@ -44,7 +44,8 @@ public sealed partial class RecordStore(YosugaDatabase database)
             var normalized = defaultValue is { } value
                 ? FieldValues.Normalize(kind, value, false, items.Select(o => o.Id).ToArray())
                 : null;
-            var field = new StoredField(Guid.NewGuid().ToString(), kind, required, normalized, items);
+            var field = new StoredField(Guid.NewGuid().ToString(), kind, required, normalized, items, name,
+                description ?? "");
             if (required && normalized is null)
             {
                 using var query = Command(db, tx, "SELECT 1 FROM Records WHERE CollectionId=$c LIMIT 1",
@@ -53,12 +54,13 @@ public sealed partial class RecordStore(YosugaDatabase database)
                     throw new InvalidOperationException("REQUIRED_VALUE_WOULD_BE_NULL");
             }
             Execute(db, tx, """
-                INSERT INTO Fields (Id, CollectionId, Name, NameKey, DataType, IsRequired,
+                INSERT INTO Fields (Id, CollectionId, Name, NameKey, Description, DataType, IsRequired,
                     DefaultValueJson, OptionsJson, SortOrder)
-                VALUES ($id, $c, $name, $key, $type, $required, $default, $options,
+                VALUES ($id, $c, $name, $key, $description, $type, $required, $default, $options,
                     (SELECT COALESCE(MAX(SortOrder) + 1, 0) FROM Fields WHERE CollectionId=$c))
                 """, ("$id", field.Id), ("$c", collectionId), ("$name", name),
-                ("$key", name.ToUpperInvariant()), ("$type", kind.ToString()), ("$required", required),
+                ("$key", name.ToUpperInvariant()), ("$description", field.Description),
+                ("$type", kind.ToString()), ("$required", required),
                 ("$default", normalized), ("$options", JsonSerializer.Serialize(items, JsonSerializerOptions.Web)));
             if (normalized is not null)
             {
@@ -192,7 +194,7 @@ public sealed partial class RecordStore(YosugaDatabase database)
     private static List<StoredField> ReadFields(SqliteConnection db, SqliteTransaction tx, string id)
     {
         using var command = Command(db, tx, """
-            SELECT Id, DataType, IsRequired, DefaultValueJson, OptionsJson
+            SELECT Id, DataType, IsRequired, DefaultValueJson, OptionsJson, Name, COALESCE(Description,'')
             FROM Fields WHERE CollectionId=$c ORDER BY SortOrder, Id
             """, ("$c", id));
         using var reader = command.ExecuteReader();
@@ -200,7 +202,8 @@ public sealed partial class RecordStore(YosugaDatabase database)
         while (reader.Read())
             fields.Add(new StoredField(reader.GetString(0), Enum.Parse<FieldKind>(reader.GetString(1)),
                 reader.GetBoolean(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-                JsonSerializer.Deserialize<SelectOption[]>(reader.GetString(4), JsonSerializerOptions.Web)!));
+                JsonSerializer.Deserialize<SelectOption[]>(reader.GetString(4), JsonSerializerOptions.Web)!,
+                reader.GetString(5), reader.GetString(6)));
         return fields;
     }
 

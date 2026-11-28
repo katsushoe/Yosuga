@@ -89,6 +89,50 @@ public sealed class DatabaseTests : IDisposable
     }
 
     [Fact]
+    public void CatalogReorderingAndDeletionPreserveCollectionBoundaries()
+    {
+        var store = new RecordStore(CreateDatabase());
+        var first = store.CreateCollection("First");
+        var second = store.CreateCollection("Second");
+        var field = store.CreateField(first, "Title", FieldKind.Text, false);
+        var foreign = store.CreateField(second, "Title", FieldKind.Text, false);
+        var other = store.CreateField(first, "Body", FieldKind.LongText, false);
+
+        store.ReorderCollections([second, first]);
+        Assert.Equal(new[] { second, first }, store.ListCollections().Select(c => c.Id));
+        store.ReorderFields(first, [other.Id, field.Id]);
+        Assert.Throws<ArgumentException>(() => store.ReorderFields(first, [field.Id, foreign.Id]));
+        Assert.Equal(new[] { other.Id, field.Id }, store.ListFields(first).Select(f => f.Id));
+
+        store.UpdateCollection(first, name: "Retitled", defaultSort: new RecordSort(field.Id));
+        store.RenameField(first, field.Id, "Heading", "Description");
+        Assert.Equal("Retitled", store.GetCollection(first).Name);
+        Assert.Equal("Heading", store.ListFields(first)[1].Name);
+        store.CreateRecords(first, [Values(field.Id, "\"value\"")]);
+        store.DeleteField(first, field.Id);
+        Assert.Equal("created_at", store.GetCollection(first).DefaultSort.Key);
+        Assert.DoesNotContain(field.Id, Assert.Single(store.Search(first).Items).Values.Keys);
+        store.DeleteCollection(first);
+        Assert.Equal(second, Assert.Single(store.ListCollections()).Id);
+    }
+
+    [Fact]
+    public void RenamedAndReorderedOptionsRemainSearchable()
+    {
+        var store = new RecordStore(CreateDatabase());
+        var collection = store.CreateCollection("Choices");
+        var field = store.CreateField(collection, "Tags", FieldKind.MultiSelect, false, optionNames: ["A"]);
+        var a = field.Options[0].Id;
+        var b = store.AddOption(collection, field.Id, "B").Id;
+        store.CreateRecords(collection, [Values(field.Id, JsonSerializer.Serialize(new[] { a, b }))]);
+        Assert.Throws<ArgumentException>(() => store.RenameOption(collection, field.Id, b, "a"));
+        store.RenameOption(collection, field.Id, b, "Renamed");
+        store.ReorderOptions(collection, field.Id, [b, a]);
+        var record = Assert.Single(store.Search(collection, keyword: "renamed").Items);
+        Assert.Equal(new[] { b, a }, record.Values[field.Id]!.Value.EnumerateArray().Select(v => v.GetString()));
+    }
+
+    [Fact]
     public async Task StopDrainsRequestsAlreadyAccepted()
     {
         var lifecycle = new ServerLifecycle();

@@ -15,10 +15,7 @@ internal static class InstalledServer
         var installRoot = Path.GetFullPath(root);
         using var identity = WindowsIdentity.GetCurrent();
         var sid = identity.User ?? throw new InvalidOperationException("WINDOWS_IDENTITY_MISSING");
-        var security = new MutexSecurity();
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.AddAccessRule(new MutexAccessRule(sid, MutexRights.FullControl, AccessControlType.Allow));
-        using var mutex = MutexAcl.Create(false, $@"Global\Yosuga.Server.{sid.Value}", out _, security);
+        using var mutex = CreateUserMutex("Server", sid);
         try
         {
             if (!mutex.WaitOne(0))
@@ -37,6 +34,14 @@ internal static class InstalledServer
         {
             mutex.ReleaseMutex();
         }
+    }
+
+    internal static Mutex CreateUserMutex(string purpose, SecurityIdentifier sid)
+    {
+        var security = new MutexSecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new MutexAccessRule(sid, MutexRights.FullControl, AccessControlType.Allow));
+        return MutexAcl.Create(false, $@"Global\Yosuga.{purpose}.{sid.Value}", out _, security);
     }
 
     private static void RunOwned(string installRoot, string sid)

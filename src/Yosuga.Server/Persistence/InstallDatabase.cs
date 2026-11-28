@@ -11,7 +11,7 @@ public static class InstallDatabase
         var path = Path.Combine(installRoot, "config", "install-state.json");
         var state = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject ??
             throw Failure("INSTALL_STATE_INVALID") : null;
-        if (state?["update"]?["stage"] is JsonValue stage && stage.GetValue<string>() != "Idle")
+        if (state?["update"]?["stage"] is JsonValue stage && stage.GetValue<string>() is not ("Idle" or "Staged"))
             throw Failure("UPDATE_IN_PROGRESS");
 
         if (state is null)
