@@ -1,5 +1,28 @@
 ﻿using Yosuga.Server.Control;
 
+if (args is ["--check-update-db", var checkRoot, var expectedSchema] &&
+    int.TryParse(expectedSchema, out var schema))
+{
+    try { Yosuga.Server.Persistence.InstallDatabase.VerifyReadOnly(checkRoot, schema); }
+    catch (Exception exception)
+    {
+        Console.Error.WriteLine(exception.Message);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
+if (OperatingSystem.IsWindows() && args is ["--update-start", var updateRoot, var generation])
+{
+    try { InstalledServer.Run(updateRoot, generation); }
+    catch (Exception exception)
+    {
+        Console.Error.WriteLine(exception.Message);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (args is [("--install-root" or "--start"), var installRoot])
 {
     if (!OperatingSystem.IsWindows())

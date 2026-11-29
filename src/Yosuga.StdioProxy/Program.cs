@@ -3,6 +3,33 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using Yosuga.Core;
+
+if (OperatingSystem.IsWindows() && args is ["--delegate", var target, .. var forwarded] &&
+    target is "cli" or "tray")
+{
+    try
+    {
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+        var name = target == "cli" ? "Yosuga.exe" : "Yosuga.Tray.exe";
+        var launch = new ProcessStartInfo(Installation.ResolveApplication(root, name))
+        {
+            UseShellExecute = false, CreateNoWindow = true
+        };
+        launch.ArgumentList.Add(target == "cli" ? "--root" : "--install-root");
+        launch.ArgumentList.Add(root);
+        foreach (var arg in forwarded) launch.ArgumentList.Add(arg);
+        using var child = Process.Start(launch) ?? throw new InvalidOperationException("APPLICATION_START_FAILED");
+        if (target == "tray" && forwarded.Length == 0) return 0;
+        await child.WaitForExitAsync();
+        return child.ExitCode;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
 
 if (args is not ["--install-root", var path] || !OperatingSystem.IsWindows())
 {
@@ -106,21 +133,8 @@ internal sealed class Proxy(string root)
 
     private string ResolveActiveServer()
     {
-        var state = Path.Combine(root, "config", "install-state.json");
-        if (File.Exists(state))
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(state));
-            if (doc.RootElement.TryGetProperty("current_version", out var active) &&
-                active.ValueKind == JsonValueKind.String)
-            {
-                var version = active.GetString()!;
-                if (!Version.TryParse(version, out _))
-                    throw new InvalidOperationException("INSTALL_STATE_INVALID");
-                return Path.Combine(root, "app", version, "Yosuga.exe");
-            }
-        }
-        var bootstrap = Path.Combine(root, "app", "Yosuga.exe");
-        if (File.Exists(bootstrap)) return bootstrap;
+        var active = Installation.ResolveApplication(root, "Yosuga.exe");
+        if (File.Exists(active) || Installation.ReadActiveVersion(root) is not null) return active;
         return Path.Combine(AppContext.BaseDirectory, "Yosuga.exe");
     }
 

@@ -10,32 +10,56 @@ public sealed class ControlPipe(string name, string installId, ServerLifecycle l
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // A new listening instance is created as soon as a client connects, and each connection is served on
+        // its own task. With a single instance, one slow client (a CLI process stalled by CPU load) held the
+        // pipe, so other callers timed out in Connect and wrongly reported the server as stopped.
         while (!stoppingToken.IsCancellationRequested)
         {
-            using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            var stop = false;
+            var pipe = new NamedPipeServerStream(name, PipeDirection.InOut,
+                NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             try
             {
                 await pipe.WaitForConnectionAsync(stoppingToken);
-                using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                requestCancellation.CancelAfter(TimeSpan.FromSeconds(5));
-                var requestToken = requestCancellation.Token;
-                var (response, stopRequested) = Process(await ReadLineAsync(pipe, requestToken));
-                stop = stopRequested;
-                await pipe.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(response), requestToken);
-                await pipe.WriteAsync("\n"u8.ToArray(), requestToken);
-                await pipe.FlushAsync(requestToken);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (OperationCanceledException) { }
-            catch (IOException ex) { logger.LogDebug(ex, "Control client disconnected"); }
-            catch (JsonException ex) { logger.LogDebug(ex, "Invalid control request"); }
-            finally
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                if (stop)
-                    await StopAfterDrainAsync();
+                await pipe.DisposeAsync();
+                break;
             }
+            catch (IOException ex)
+            {
+                logger.LogDebug(ex, "Control client disconnected before the request");
+                await pipe.DisposeAsync();
+                continue;
+            }
+            _ = ServeAsync(pipe, stoppingToken);
+        }
+    }
+
+    private async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken stoppingToken)
+    {
+        var stop = false;
+        try
+        {
+            using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            requestCancellation.CancelAfter(TimeSpan.FromSeconds(5));
+            var requestToken = requestCancellation.Token;
+            var (response, stopRequested) = Process(await ReadLineAsync(pipe, requestToken));
+            stop = stopRequested;
+            await pipe.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(response), requestToken);
+            await pipe.WriteAsync("\n"u8.ToArray(), requestToken);
+            await pipe.FlushAsync(requestToken);
+        }
+        catch (OperationCanceledException) { logger.LogDebug("Control request timed out or the server is stopping"); }
+        catch (IOException ex) { logger.LogDebug(ex, "Control client disconnected"); }
+        catch (JsonException ex) { logger.LogDebug(ex, "Invalid control request"); }
+        catch (Exception ex) { logger.LogError(ex, "Control request failed"); }
+        finally
+        {
+            await pipe.DisposeAsync();
+            if (stop)
+                await StopAfterDrainAsync();
         }
     }
 
@@ -60,7 +84,8 @@ public sealed class ControlPipe(string name, string installId, ServerLifecycle l
             case "pause" or "resume": return (Error(id, "SERVER_STOPPING"), false);
             default: return (Error(id, "INVALID_ARGUMENT"), false);
         }
-        return (new { request_id = id, success = true, data = new { state = lifecycle.State.ToString() },
+        return (new { request_id = id, success = true, data = new { state = lifecycle.State.ToString(),
+            pid = Environment.ProcessId },
             error = (object?)null }, command == "stop");
     }
 

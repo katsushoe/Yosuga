@@ -98,6 +98,9 @@
           "Microsoft.Extensions.AI.Abstractions": "10.3.0",
           "Microsoft.Extensions.Logging.Abstractions": "10.0.3"
         }
+      },
+      "yosuga.core": {
+        "type": "Project"
       }
     }
   }

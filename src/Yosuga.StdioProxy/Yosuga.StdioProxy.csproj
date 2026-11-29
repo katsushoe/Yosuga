@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ApplicationIcon>../../assets/yosuga.ico</ApplicationIcon>
+  </PropertyGroup>
   <ItemGroup><PackageReference Include="ModelContextProtocol" Version="1.0.0" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Yosuga.Core/Yosuga.Core.csproj" /></ItemGroup>
 </Project>

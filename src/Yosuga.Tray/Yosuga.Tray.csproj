@@ -2,5 +2,11 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>../../assets/yosuga.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../assets/yosuga.ico" LogicalName="Yosuga.Tray.Icon" />
+    <ProjectReference Include="../Yosuga.Core/Yosuga.Core.csproj" />
+  </ItemGroup>
 </Project>

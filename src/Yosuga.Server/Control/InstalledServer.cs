@@ -11,7 +11,7 @@ namespace Yosuga.Server.Control;
 [SupportedOSPlatform("windows")]
 internal static class InstalledServer
 {
-    public static void Run(string root)
+    public static void Run(string root, string? generation = null)
     {
         var installRoot = Path.GetFullPath(root);
         using var identity = WindowsIdentity.GetCurrent();
@@ -29,7 +29,7 @@ internal static class InstalledServer
 
         try
         {
-            RunOwned(installRoot, sid.Value);
+            RunOwned(installRoot, sid.Value, generation);
         }
         finally
         {
@@ -45,12 +45,12 @@ internal static class InstalledServer
         return MutexAcl.Create(false, $@"Global\Yosuga.{purpose}.{sid.Value}", out _, security);
     }
 
-    private static void RunOwned(string installRoot, string sid)
+    private static void RunOwned(string installRoot, string sid, string? generation)
     {
         var port = ReadPort(installRoot);
         var authority = $"127.0.0.1:{port}";
         var database = new YosugaDatabase(Path.Combine(installRoot, "data", "yosuga.db"));
-        var installId = InstallDatabase.Initialize(installRoot, database);
+        var installId = InstallDatabase.Initialize(installRoot, database, generation);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             ContentRootPath = AppContext.BaseDirectory, WebRootPath = "webui"

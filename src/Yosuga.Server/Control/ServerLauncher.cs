@@ -10,9 +10,35 @@ namespace Yosuga.Server.Control;
 [SupportedOSPlatform("windows")]
 internal static class ServerLauncher
 {
+    internal static void CheckCanStart(string root)
+    {
+        var path = Path.Combine(root, "config", "install-state.json");
+        if (!File.Exists(path)) return;
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        var state = document.RootElement;
+        var stage = state.TryGetProperty("update", out var update) &&
+            update.TryGetProperty("stage", out var value) ? value.GetString() : null;
+        if (stage is "Stopping" or "Switching" or "Starting" or "RollingBack")
+        {
+            var executable = Yosuga.Core.Installation.ResolveApplication(root, "Yosuga.Tray.exe");
+            if (File.Exists(executable))
+            {
+                var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true };
+                start.ArgumentList.Add("--install-root");
+                start.ArgumentList.Add(root);
+                start.ArgumentList.Add("--resume-update");
+                using var worker = Process.Start(start);
+            }
+            throw new InvalidOperationException("UPDATE_IN_PROGRESS");
+        }
+        if (stage is not (null or "Idle" or "Staged"))
+            throw new InvalidOperationException("UPDATE_RECOVERY_REQUIRED");
+    }
+
     public static void Start(string root)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        CheckCanStart(root);
         using var identity = WindowsIdentity.GetCurrent();
         var sid = identity.User ?? throw new InvalidOperationException("WINDOWS_IDENTITY_MISSING");
         var timeout = TimeSpan.FromSeconds(60);
