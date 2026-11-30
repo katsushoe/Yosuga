@@ -43,7 +43,9 @@ public sealed class ControlPipe(string name, string installId, ServerLifecycle l
         try
         {
             using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-            requestCancellation.CancelAfter(TimeSpan.FromSeconds(5));
+            // Each connection has its own pipe instance, so a slow client blocks nobody else; allow a cold CLI
+            // process on a loaded machine (scans, updates) time to send its one line.
+            requestCancellation.CancelAfter(TimeSpan.FromSeconds(30));
             var requestToken = requestCancellation.Token;
             var (response, stopRequested) = Process(await ReadLineAsync(pipe, requestToken));
             stop = stopRequested;

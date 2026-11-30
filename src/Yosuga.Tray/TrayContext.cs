@@ -29,6 +29,7 @@ internal sealed class TrayContext : ApplicationContext
     private Process? observed;
     private string? displayed;
     private bool busy;
+    private int pollFailures;
     private bool checkingUpdate;
     private ReleaseClient.AvailableRelease? available;
 
@@ -102,6 +103,7 @@ internal sealed class TrayContext : ApplicationContext
                     if (status.ProcessId is { } restarted) ObserveProcess(restarted);
                 }
             }
+            pollFailures = 0;
             if (!closing.IsCancellationRequested)
                 Display(updater.Stage == "Failed" || restarts.Disabled && status.State == "Stopped" ? "Error" : status.State);
         }
@@ -111,6 +113,13 @@ internal sealed class TrayContext : ApplicationContext
             // The per-user server lock is held by another install root: not a failure of this installation.
             var conflict = error.Message.Contains("INSTALLATION_CONFLICT", StringComparison.Ordinal);
             var state = conflict ? "Conflict" : "Error";
+            // A single failed background poll (for example a status call stalled by machine load) is retried
+            // on the next tick before the icon turns to Error; explicit commands report at once.
+            if (command is null && !conflict && ++pollFailures < 2)
+            {
+                TrayLog.Error(root, error);
+                return;
+            }
             if (displayed != state || command is not null) TrayLog.Error(root, error);
             if (!closing.IsCancellationRequested)
             {
