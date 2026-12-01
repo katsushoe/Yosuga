@@ -37,6 +37,12 @@ if (args is [("--install-root" or "--start"), var installRoot])
     catch (Exception exception)
     {
         Console.Error.WriteLine(exception.Message);
+        // The launcher reads this record, because a server started without a console has no readable stderr.
+        if (args[0] == "--install-root")
+        {
+            try { Yosuga.Core.StartFailure.Record(Path.GetFullPath(installRoot), exception); }
+            catch (Exception recordError) { Console.Error.WriteLine(recordError.Message); }
+        }
         Environment.ExitCode = 1;
     }
     return;

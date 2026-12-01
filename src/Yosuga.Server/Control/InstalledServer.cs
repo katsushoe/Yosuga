@@ -97,6 +97,14 @@ internal static class InstalledServer
         app.Run();
     }
 
+    /// <summary>Validates settings.json before a launch so that callers get CONFIG_INVALID instead of SERVER_START_FAILED.</summary>
+    internal static void ValidateSettings(string root)
+    {
+        if (!File.Exists(Path.Combine(root, "config", "settings.json"))) return;
+        try { ReadPort(root); }
+        catch (JsonException) { throw new InvalidOperationException("CONFIG_INVALID"); }
+    }
+
     private static int ReadPort(string root)
     {
         const int defaultPort = 18765;

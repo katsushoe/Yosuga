@@ -16,9 +16,12 @@ internal sealed class TrayContext : ApplicationContext
     private readonly CancellationTokenSource closing = new();
     private readonly RestartPolicy restarts = new();
     private readonly ContextMenuStrip menu = new();
-    private readonly ToolStripMenuItem statusItem = new() { Enabled = false };
-    private readonly ToolStripMenuItem startItem = new("サーバーを起動");
-    private readonly ToolStripMenuItem stopItem = new("サーバーを停止");
+    // Same layout as the Itoguruma, Moyai and Kotodama trays: application commands, a server submenu
+    // (product name, status with LED, check/start/stop), then Exit.
+    private readonly ToolStripMenuItem serverMenu = new("サーバー");
+    private readonly ToolStripLabel statusItem = new();
+    private readonly ToolStripMenuItem startItem = new("起動");
+    private readonly ToolStripMenuItem stopItem = new("停止");
     private readonly ToolStripMenuItem pauseItem = new("一時停止");
     private readonly ToolStripMenuItem resumeItem = new("再開");
     private readonly ToolStripMenuItem webItem = new("管理画面を開く");
@@ -26,9 +29,11 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem applyItem = new("更新を適用") { Enabled = false };
     private readonly NotifyIcon notification;
     private Icon? icon;
+    private Bitmap? led;
     private Process? observed;
     private string? displayed;
     private bool busy;
+    private readonly SemaphoreSlim gate = new(1, 1);
     private int pollFailures;
     private bool checkingUpdate;
     private ReleaseClient.AvailableRelease? available;
@@ -44,14 +49,26 @@ internal sealed class TrayContext : ApplicationContext
         pauseItem.Click += async (_, _) => await UpdateAsync("pause");
         resumeItem.Click += async (_, _) => await UpdateAsync("resume");
         webItem.Click += (_, _) => OpenWeb();
+        webItem.Font = new Font(webItem.Font, FontStyle.Bold);
+        var logsItem = new ToolStripMenuItem("ログフォルダーを開く");
+        logsItem.Click += (_, _) => OpenPath(Path.Combine(root, "logs"), "ログフォルダーを開けませんでした。");
+        var settingsItem = new ToolStripMenuItem("設定");
+        settingsItem.Click += (_, _) => OpenSettings();
         var checkItem = new ToolStripMenuItem("更新を確認");
         checkItem.Click += async (_, _) => await CheckUpdateAsync(manual: true);
         downloadItem.Click += async (_, _) => await DownloadUpdateAsync();
         applyItem.Click += (_, _) => ApplyUpdate();
-        var exitItem = new ToolStripMenuItem("Trayを終了");
+        var aboutItem = new ToolStripMenuItem("バージョン情報");
+        aboutItem.Click += (_, _) => ShowAbout();
+        var statusCheckItem = new ToolStripMenuItem("状態を確認");
+        statusCheckItem.Click += async (_, _) => await CheckStatusAsync();
+        serverMenu.DropDownOpening += async (_, _) => await UpdateAsync();
+        serverMenu.DropDownItems.AddRange([new ToolStripLabel("Yosuga"), statusItem, new ToolStripSeparator(),
+            statusCheckItem, startItem, stopItem, pauseItem, resumeItem]);
+        var exitItem = new ToolStripMenuItem("終了");
         exitItem.Click += (_, _) => ExitThread();
-        menu.Items.AddRange([statusItem, new ToolStripSeparator(), webItem, startItem, stopItem, pauseItem,
-            resumeItem, new ToolStripSeparator(), checkItem, downloadItem, applyItem, new ToolStripSeparator(), exitItem]);
+        menu.Items.AddRange([webItem, logsItem, settingsItem, checkItem, downloadItem, applyItem, aboutItem,
+            new ToolStripSeparator(), serverMenu, new ToolStripSeparator(), exitItem]);
         notification = new NotifyIcon { ContextMenuStrip = menu, Visible = true };
         notification.DoubleClick += (_, _) => { if (webItem.Enabled) OpenWeb(); };
         try { LogRetention.DeleteExpired(Path.Combine(root, "logs"), DateTime.UtcNow); }
@@ -75,9 +92,20 @@ internal sealed class TrayContext : ApplicationContext
         timer.Start();
     }
 
-    private async Task UpdateAsync(string? command = null)
+    private async Task UpdateAsync(string? command = null, bool refresh = false)
     {
-        if (busy || closing.IsCancellationRequested) return;
+        if (closing.IsCancellationRequested) return;
+        // Background polls are skipped while another operation runs, but menu commands wait for it:
+        // a click during the 2-second poll must not be dropped silently.
+        if (command is null && !refresh)
+        {
+            if (!gate.Wait(0)) return;
+        }
+        else
+        {
+            try { await gate.WaitAsync(closing.Token); }
+            catch (OperationCanceledException) { return; }
+        }
         busy = true;
         try
         {
@@ -115,7 +143,7 @@ internal sealed class TrayContext : ApplicationContext
             var state = conflict ? "Conflict" : "Error";
             // A single failed background poll (for example a status call stalled by machine load) is retried
             // on the next tick before the icon turns to Error; explicit commands report at once.
-            if (command is null && !conflict && ++pollFailures < 2)
+            if (command is null && !refresh && !conflict && ++pollFailures < 2)
             {
                 TrayLog.Error(root, error);
                 return;
@@ -128,7 +156,11 @@ internal sealed class TrayContext : ApplicationContext
                 else if (command is not null) NotifyError("サーバーを操作できませんでした。インストール先の logs フォルダーを確認してください。");
             }
         }
-        finally { busy = false; }
+        finally
+        {
+            busy = false;
+            gate.Release();
+        }
     }
 
     private async Task<bool> RestartAsync()
@@ -158,6 +190,39 @@ internal sealed class TrayContext : ApplicationContext
     {
         observed?.Dispose();
         observed = null;
+    }
+
+    private async Task CheckStatusAsync()
+    {
+        await UpdateAsync(refresh: true);
+        if (!closing.IsCancellationRequested)
+            notification.ShowBalloonTip(5000, "Yosuga", $"状態: {Describe(displayed ?? "Unknown")}", ToolTipIcon.Info);
+    }
+
+    private void OpenSettings()
+    {
+        var settings = Path.Combine(root, "config", "settings.json");
+        if (!File.Exists(settings)) { NotifyError("設定ファイル（settings.json）が見つかりません。"); return; }
+        OpenPath(settings, "設定ファイルを開けませんでした。");
+    }
+
+    private void OpenPath(string path, string failure)
+    {
+        try { using var shell = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception error)
+        {
+            TrayLog.Error(root, error);
+            NotifyError(failure);
+        }
+    }
+
+    private void ShowAbout()
+    {
+        var tray = typeof(TrayContext).Assembly.GetName().Version?.ToString(3) ?? "-";
+        var active = Installation.ReadActiveVersion(root) ?? "未起動";
+        MessageBox.Show($"Yosuga{Environment.NewLine}{Environment.NewLine}アプリケーション：{active}{Environment.NewLine}" +
+            $"Tray：{tray}{Environment.NewLine}インストール先：{root}", "バージョン情報",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private void OpenWeb()
@@ -234,24 +299,25 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (displayed == state) return;
         displayed = state;
-        var (label, color) = state switch
+        var label = Describe(state);
+        var color = state switch
         {
-            "Running" => ("起動中", Color.ForestGreen),
-            "Paused" => ("一時停止中", Color.Goldenrod),
-            "Starting" => ("起動処理中", Color.Goldenrod),
-            "Stopping" => ("停止処理中", Color.Goldenrod),
-            "Error" => ("エラー", Color.Firebrick),
-            "Conflict" => ("別のフォルダーのYosugaが起動中", Color.Goldenrod),
-            "Stopped" => ("停止中", Color.Gray),
-            _ => ("状態を確認中", Color.Gray)
+            "Running" => Color.ForestGreen,
+            "Paused" or "Starting" or "Stopping" or "Conflict" => Color.Goldenrod,
+            "Error" => Color.Firebrick,
+            _ => Color.Gray
         };
         startItem.Enabled = state is "Stopped" or "Error" or "Conflict";
         stopItem.Enabled = state is "Running" or "Paused";
         pauseItem.Enabled = state == "Running";
         resumeItem.Enabled = state == "Paused";
         webItem.Enabled = state is "Running" or "Paused";
-        statusItem.Text = label;
-        notification.Text = $"Yosuga — {label}";
+        statusItem.Text = $"状態: {label}";
+        notification.Text = $"Yosuga：サーバー{label}";
+        var oldLed = led;
+        led = DrawLed(color);
+        statusItem.Image = serverMenu.Image = led;
+        oldLed?.Dispose();
         // The application icon at the notification area's size, with the server state as a corner badge.
         var size = SystemInformation.SmallIconSize;
         using var bitmap = new Bitmap(size.Width, size.Height);
@@ -275,6 +341,28 @@ internal sealed class TrayContext : ApplicationContext
             old?.Dispose();
         }
         finally { DestroyIcon(handle); }
+    }
+
+    private static string Describe(string state) => state switch
+    {
+        "Running" => "稼働中",
+        "Paused" => "一時停止中",
+        "Starting" => "起動中...",
+        "Stopping" => "停止中...",
+        "Error" => "エラー",
+        "Conflict" => "別のフォルダーのYosugaが起動中",
+        "Stopped" => "停止中",
+        _ => "未確認"
+    };
+
+    private static Bitmap DrawLed(Color color)
+    {
+        var bitmap = new Bitmap(16, 16);
+        using var canvas = Graphics.FromImage(bitmap);
+        canvas.SmoothingMode = SmoothingMode.AntiAlias;
+        using var brush = new SolidBrush(color);
+        canvas.FillEllipse(brush, 3, 3, 10, 10);
+        return bitmap;
     }
 
     /// <summary>Start failures use a centered, top-most standard message box with the cause.</summary>
@@ -344,6 +432,7 @@ internal sealed class TrayContext : ApplicationContext
             notification.Dispose();
             icon?.Dispose();
             menu.Dispose();
+            led?.Dispose();
             timer.Dispose();
             closing.Dispose();
         }

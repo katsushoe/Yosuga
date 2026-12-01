@@ -72,6 +72,9 @@ internal static class ServerLauncher
         var started = Stopwatch.StartNew();
         if (Probe(serverPipe, installId, remaining))
             return;
+        // Only when a new process is launched (a running server keeps the settings it started with):
+        // report CONFIG_INVALID instead of a child that exits with SERVER_START_FAILED.
+        InstalledServer.ValidateSettings(root);
 
         var pendingFile = Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData), "Yosuga", "pending-server.json");
@@ -83,7 +86,7 @@ internal static class ServerLauncher
         if (held) running.ReleaseMutex();
         if (!held || pending is not null)
         {
-            WaitForServer(serverPipe, state, pending, remaining - started.Elapsed);
+            WaitForServer(root, serverPipe, state, pending, remaining - started.Elapsed);
             if (pending is not null) File.Delete(pendingFile);
             return;
         }
@@ -91,6 +94,7 @@ internal static class ServerLauncher
         var executable = Path.ChangeExtension(typeof(ServerLauncher).Assembly.Location, ".exe");
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(Path.GetDirectoryName(pendingFile)!);
+        Yosuga.Core.StartFailure.Clear(root);
         using var child = WindowsProcess.StartServer(executable, root);
         var marker = new PendingLaunch(root, child.Id, child.StartTime.ToUniversalTime().Ticks);
         var temporary = pendingFile + "." + Guid.NewGuid().ToString("N");
@@ -103,7 +107,7 @@ internal static class ServerLauncher
         {
             File.Delete(temporary);
         }
-        WaitForServer(serverPipe, state, child, remaining - started.Elapsed);
+        WaitForServer(root, serverPipe, state, child, remaining - started.Elapsed);
         File.Delete(pendingFile);
     }
 
@@ -137,13 +141,14 @@ internal static class ServerLauncher
         }
     }
 
-    private static void WaitForServer(string pipe, string state, Process? child, TimeSpan remaining)
+    private static void WaitForServer(string root, string pipe, string state, Process? child, TimeSpan remaining)
     {
         var timer = Stopwatch.StartNew();
         while (timer.Elapsed < remaining)
         {
+            // The child cannot pass its error through stderr (no console, detached); report the code it recorded.
             if (child?.HasExited == true)
-                throw new InvalidOperationException("SERVER_START_FAILED");
+                throw new InvalidOperationException(Yosuga.Core.StartFailure.ReadCode(root) ?? "SERVER_START_FAILED");
             if (Probe(pipe, ReadInstallId(state), remaining - timer.Elapsed))
                 return;
             var delay = remaining - timer.Elapsed;
