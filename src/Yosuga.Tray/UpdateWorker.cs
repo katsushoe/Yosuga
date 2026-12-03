@@ -22,6 +22,8 @@ internal sealed class UpdateWorker(string root)
         var active = Installation.ReadActiveVersion(root) ?? throw new InvalidOperationException("INSTALL_VERSION_MISSING");
         var version = ReleaseClient.VersionFrom(zip);
         if (Version.Parse(version) <= Version.Parse(active)) throw new InvalidOperationException("UPDATE_VERSION_NOT_NEWER");
+        // 以前のロールバックや旧ビルドで残った版ディレクトリがあると展開先へ移動できないため、Idle の今のうちに整理する。
+        PruneVersions(active, state["previous_version"]?.GetValue<string>());
         var temporary = Path.Combine(root, "updates", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temporary);
         try
@@ -147,6 +149,12 @@ internal sealed class UpdateWorker(string root)
         if (originalState == "Stopped") await Control.SendAsync("stop-wait", CancellationToken.None);
         state["update"] = new JsonObject { ["stage"] = "Idle" };
         Save(state);
+        PruneVersions(ReadVersion(state, "current_version"), state["previous_version"]?.GetValue<string>());
+    }
+
+    private void PruneVersions(string current, string? previous)
+    {
+        foreach (var failure in VersionRetention.Prune(root, current, previous)) TrayLog.Error(root, failure);
     }
 
     private async Task<bool> CanRollBackAsync(JsonObject update, string executable, string source)
