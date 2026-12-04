@@ -14,7 +14,8 @@ if (OperatingSystem.IsWindows() && args is ["--delegate", var target, .. var for
         var name = target == "cli" ? "Yosuga.exe" : "Yosuga.Tray.exe";
         var launch = new ProcessStartInfo(Installation.ResolveApplication(root, name))
         {
-            UseShellExecute = false, CreateNoWindow = true
+            // CreateNoWindow で起動した子は呼び出し元の標準出力を使えず、CLI の結果が表示されない。
+            UseShellExecute = false, CreateNoWindow = target == "tray"
         };
         launch.ArgumentList.Add(target == "cli" ? "--root" : "--install-root");
         launch.ArgumentList.Add(root);
