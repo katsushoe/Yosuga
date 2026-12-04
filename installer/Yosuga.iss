@@ -44,6 +44,24 @@ Name: "{userstartup}\Yosuga"; Filename: "{app}\bin\Yosuga.StdioProxy.exe"; Param
 Filename: "{app}\bin\Yosuga.StdioProxy.exe"; Parameters: "--delegate tray"; Description: "Open Yosuga"; Flags: postinstall nowait skipifsilent runhidden
 
 [Code]
+function RegGetValue(Key: Cardinal; SubKey, Name: String; Flags: Cardinal; var Kind: Cardinal;
+  Data: Cardinal; var Size: Cardinal): Integer;
+  external 'RegGetValueW@advapi32.dll stdcall';
+
+// Keeps the existing registry type (REG_SZ or REG_EXPAND_SZ) of the user PATH.
+function WriteUserPath(const Value: String): Boolean;
+var
+  Kind, Size: Cardinal;
+begin
+  Kind := 0;
+  Size := 0;
+  // HKEY_CURRENT_USER, RRF_RT_ANY or RRF_NOEXPAND
+  if (RegGetValue($80000001, 'Environment', 'Path', $1000FFFF, Kind, 0, Size) = 0) and (Kind = 1) then
+    Result := RegWriteStringValue(HKCU, 'Environment', 'Path', Value)
+  else
+    Result := RegWriteExpandStringValue(HKCU, 'Environment', 'Path', Value);
+end;
+
 function StopYosuga(): Boolean;
 var
   Launcher: String;
@@ -94,7 +112,7 @@ begin
   if Pos(';' + Uppercase(Bin) + ';', ';' + Uppercase(UserPath) + ';') = 0 then
   begin
     if UserPath <> '' then UserPath := UserPath + ';';
-    if RegWriteExpandStringValue(HKCU, 'Environment', 'Path', UserPath + Bin) then
+    if WriteUserPath(UserPath + Bin) then
       RegWriteStringValue(HKCU, 'Software\Yosuga', 'AddedPath', Bin);
   end;
 end;
@@ -118,8 +136,9 @@ begin
       if Length(UserPath) < 2 then
         RegDeleteValue(HKCU, 'Environment', 'Path')
       else
-        RegWriteExpandStringValue(HKCU, 'Environment', 'Path', Copy(UserPath, 2, Length(UserPath) - 2));
+        WriteUserPath(Copy(UserPath, 2, Length(UserPath) - 2));
     end;
   end;
   RegDeleteValue(HKCU, 'Software\Yosuga', 'AddedPath');
+  RegDeleteKeyIfEmpty(HKCU, 'Software\Yosuga');
 end;
