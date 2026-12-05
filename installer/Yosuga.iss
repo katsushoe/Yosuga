@@ -36,6 +36,11 @@ Source: "{#Payload}\bin\*"; DestDir: "{app}\bin"; Flags: recursesubdirs ignoreve
 Source: "{#ReleasePublicKey}"; DestDir: "{app}\config"; DestName: "release-public-key.pem"; Flags: onlyifdoesntexist uninsneveruninstall
 #endif
 
+[UninstallDelete]
+; Version folders added by Tray updates and leftover update work files; data, config and logs are kept.
+Type: filesandordirs; Name: "{app}\app"
+Type: filesandordirs; Name: "{app}\updates"
+
 [Icons]
 Name: "{userprograms}\Yosuga"; Filename: "{app}\bin\Yosuga.StdioProxy.exe"; Parameters: "--delegate tray"; IconFilename: "{app}\bin\Yosuga.StdioProxy.exe"; Flags: runminimized
 Name: "{userstartup}\Yosuga"; Filename: "{app}\bin\Yosuga.StdioProxy.exe"; Parameters: "--delegate tray"; IconFilename: "{app}\bin\Yosuga.StdioProxy.exe"; Flags: runminimized; Tasks: startup
