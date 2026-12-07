@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text;
@@ -35,10 +34,12 @@ public static class ControlClient
             request = JsonSerializer.Serialize(new { request_id = id,
                 install_id = state.RootElement.GetProperty("install_id").GetString(), command });
         }
-        await using var pipe = new NamedPipeClientStream(".", PipeName(identity.User!.Value),
-            PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var user = identity.User!;
+        await using var pipe = ControlPipeSecurity.CreateClient(user);
         try { await pipe.ConnectAsync(500, cancellation); }
         catch (TimeoutException) { return null; }
+        catch (UnauthorizedAccessException) { throw new InvalidOperationException("SERVER_CONTROL_DENIED"); }
+        ControlPipeSecurity.Verify(pipe, user);
         if (!installed) throw new InvalidOperationException("INSTALLATION_CONFLICT");
         await using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true);
         using var reader = new StreamReader(pipe, leaveOpen: true);

@@ -1,5 +1,4 @@
 ﻿using System.Diagnostics;
-using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text;
@@ -68,9 +67,8 @@ internal static class ServerLauncher
     {
         var state = Path.Combine(root, "config", "install-state.json");
         var installId = ReadInstallId(state);
-        var serverPipe = ControlPipe.Name(sid);
         var started = Stopwatch.StartNew();
-        if (Probe(serverPipe, installId, remaining))
+        if (Probe(sid, installId, remaining))
             return;
         // Only when a new process is launched (a running server keeps the settings it started with):
         // report CONFIG_INVALID instead of a child that exits with SERVER_START_FAILED.
@@ -86,7 +84,7 @@ internal static class ServerLauncher
         if (held) running.ReleaseMutex();
         if (!held || pending is not null)
         {
-            WaitForServer(root, serverPipe, state, pending, remaining - started.Elapsed);
+            WaitForServer(root, sid, state, pending, remaining - started.Elapsed);
             if (pending is not null) File.Delete(pendingFile);
             return;
         }
@@ -107,7 +105,7 @@ internal static class ServerLauncher
         {
             File.Delete(temporary);
         }
-        WaitForServer(root, serverPipe, state, child, remaining - started.Elapsed);
+        WaitForServer(root, sid, state, child, remaining - started.Elapsed);
         File.Delete(pendingFile);
     }
 
@@ -141,7 +139,7 @@ internal static class ServerLauncher
         }
     }
 
-    private static void WaitForServer(string root, string pipe, string state, Process? child, TimeSpan remaining)
+    private static void WaitForServer(string root, string sid, string state, Process? child, TimeSpan remaining)
     {
         var timer = Stopwatch.StartNew();
         while (timer.Elapsed < remaining)
@@ -149,7 +147,7 @@ internal static class ServerLauncher
             // The child cannot pass its error through stderr (no console, detached); report the code it recorded.
             if (child?.HasExited == true)
                 throw new InvalidOperationException(Yosuga.Core.StartFailure.ReadCode(root) ?? "SERVER_START_FAILED");
-            if (Probe(pipe, ReadInstallId(state), remaining - timer.Elapsed))
+            if (Probe(sid, ReadInstallId(state), remaining - timer.Elapsed))
                 return;
             var delay = remaining - timer.Elapsed;
             if (delay > TimeSpan.Zero)
@@ -169,17 +167,19 @@ internal static class ServerLauncher
         return root.GetProperty("install_id").GetString();
     }
 
-    private static bool Probe(string name, string? installId, TimeSpan remaining)
+    private static bool Probe(string sid, string? installId, TimeSpan remaining)
     {
         if (remaining <= TimeSpan.Zero)
             return false;
-        using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var user = new SecurityIdentifier(sid);
+        using var pipe = Yosuga.Core.ControlPipeSecurity.CreateClient(user);
         var timeout = Math.Clamp((int)remaining.TotalMilliseconds, 1, 500);
         using var cancellation = new CancellationTokenSource(timeout);
         try
         {
-            pipe.ConnectAsync(cancellation.Token).GetAwaiter().GetResult();
+            try { pipe.ConnectAsync(cancellation.Token).GetAwaiter().GetResult(); }
+            catch (UnauthorizedAccessException) { throw new InvalidOperationException("SERVER_CONTROL_DENIED"); }
+            Yosuga.Core.ControlPipeSecurity.Verify(pipe, user);
             using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true);
             using var reader = new StreamReader(pipe, leaveOpen: true);
             var id = Guid.NewGuid().ToString();
