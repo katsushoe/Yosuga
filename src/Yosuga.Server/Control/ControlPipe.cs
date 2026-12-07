@@ -6,7 +6,7 @@ namespace Yosuga.Server.Control;
 public sealed class ControlPipe(string name, string installId, ServerLifecycle lifecycle,
     IHostApplicationLifetime lifetime, ILogger<ControlPipe> logger) : BackgroundService
 {
-    public static string Name(string sid) => $"Yosuga.Control.{sid}";
+    public static string Name(string sid) => Yosuga.Core.ControlClient.PipeName(sid);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

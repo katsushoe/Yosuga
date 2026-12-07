@@ -1,8 +1,7 @@
-﻿using System.IO.Pipes;
-using System.Runtime.Versioning;
+﻿using System.Runtime.Versioning;
 using System.Security.Principal;
-using System.Text;
 using System.Text.Json;
+using Yosuga.Core;
 
 namespace Yosuga.Server.Control;
 
@@ -138,41 +137,8 @@ internal static class YosugaCli
 
     private static JsonElement? Send(string root, string command)
     {
-        using var identity = WindowsIdentity.GetCurrent();
-        // Build the request before connecting: the server allows 5 seconds per connection, and file I/O and
-        // first-use JSON work in a cold process can be slow on a busy machine.
-        var path = Path.Combine(root, "config", "install-state.json");
-        var installed = File.Exists(path);
-        var id = Guid.NewGuid().ToString();
-        string? request = null;
-        if (installed)
-        {
-            using var state = JsonDocument.Parse(File.ReadAllText(path));
-            request = JsonSerializer.Serialize(new { request_id = id,
-                install_id = state.RootElement.GetProperty("install_id").GetString(), command });
-        }
-        using var pipe = new NamedPipeClientStream(".", ControlPipe.Name(identity.User!.Value),
-            PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        try { pipe.Connect(500); }
-        catch (TimeoutException) { return null; }
-        if (!installed) throw new InvalidOperationException("INSTALLATION_CONFLICT");
-        using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true);
-        using var reader = new StreamReader(pipe, leaveOpen: true);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        try
-        {
-            writer.WriteLineAsync(request!.AsMemory(), timeout.Token).GetAwaiter().GetResult();
-            writer.FlushAsync(timeout.Token).GetAwaiter().GetResult();
-            var response = reader.ReadLineAsync(timeout.Token).GetAwaiter().GetResult()
-                ?? throw new IOException("No server response.");
-            using var document = JsonDocument.Parse(response);
-            if (document.RootElement.GetProperty("request_id").GetString() != id)
-                throw new IOException("Mismatched server response.");
-            return document.RootElement.Clone();
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            throw new TimeoutException("SERVER_CONTROL_TIMEOUT");
-        }
+        // A cold CLI process on a busy machine can take seconds to send and read one line; the server answers
+        // in milliseconds and keeps each connection open for 30 seconds.
+        return ControlClient.SendAsync(root, command, TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
     }
 }
