@@ -235,19 +235,5 @@ public static class DatabaseMaintenance
         }
     }
 
-    private static void SaveState(string path, JsonObject state)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
-            {
-                JsonSerializer.Serialize(file, state);
-                file.Flush(flushToDisk: true);
-            }
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally { File.Delete(temporary); }
-    }
+    private static void SaveState(string path, JsonObject state) => Yosuga.Core.StateFile.Write(path, state);
 }

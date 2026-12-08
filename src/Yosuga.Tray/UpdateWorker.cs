@@ -228,20 +228,7 @@ internal sealed class UpdateWorker(string root)
     private JsonObject Load() => JsonNode.Parse(File.ReadAllText(StatePath))?.AsObject()
         ?? throw new InvalidDataException("INSTALL_STATE_INVALID");
 
-    private void Save(JsonObject state)
-    {
-        var temporary = StatePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var stream = File.Open(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                JsonSerializer.Serialize(stream, state);
-                stream.Flush(flushToDisk: true);
-            }
-            File.Move(temporary, StatePath, overwrite: true);
-        }
-        finally { File.Delete(temporary); }
-    }
+    private void Save(JsonObject state) => Yosuga.Core.StateFile.Write(StatePath, state);
 
     private static string ReadVersion(JsonObject state, string key)
     {
