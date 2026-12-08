@@ -357,10 +357,11 @@ internal sealed class TrayContext : ApplicationContext
         var label = Describe(state);
         var color = state switch
         {
-            "Running" => Color.ForestGreen,
-            "Paused" or "Starting" or "Stopping" or "Conflict" => Color.Goldenrod,
-            "Error" => Color.Firebrick,
-            _ => Color.Gray
+            // The same lamp colors as the Itoguruma, Moyai and Githubie trays.
+            "Running" => Color.FromArgb(40, 190, 70),
+            "Paused" or "Starting" or "Stopping" or "Conflict" => Color.FromArgb(240, 170, 30),
+            "Error" => Color.FromArgb(215, 50, 45),
+            _ => Color.FromArgb(150, 150, 150)
         };
         startItem.Enabled = state is "Stopped" or "Error" or "Conflict";
         stopItem.Enabled = state is "Running" or "Paused";
@@ -377,6 +378,7 @@ internal sealed class TrayContext : ApplicationContext
         var size = SystemInformation.SmallIconSize;
         using var bitmap = new Bitmap(size.Width, size.Height);
         using var canvas = Graphics.FromImage(bitmap);
+        canvas.Clear(Color.Transparent);
         using (var resource = typeof(TrayContext).Assembly.GetManifestResourceStream("Yosuga.Tray.Icon")
             ?? throw new InvalidOperationException("TRAY_ICON_MISSING"))
         using (var application = new Icon(resource, size))
