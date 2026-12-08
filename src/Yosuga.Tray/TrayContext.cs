@@ -431,7 +431,8 @@ internal sealed class TrayContext : ApplicationContext
         {
             _ when configCause => "設定ファイル（settings.json）の内容が正しくありません。server.port に1～65535の整数を指定してください。",
             "UPDATE_IN_PROGRESS" => "更新処理の途中のため起動できません。更新の完了を待ってから再度起動してください。",
-            "UPDATE_RECOVERY_REQUIRED" => "更新が失敗した状態のため起動できません。ログを確認し、更新の再適用またはバックアップからの復元が必要です。",
+            "UPDATE_RECOVERY_REQUIRED" => "更新が失敗した状態のため起動できません。コマンドプロンプトで「yosuga update recover」を実行すると、" +
+                "データを検査してから復旧し、サーバーを起動します。復旧できない場合は「yosuga restore <バックアップファイル>」で復元してください。",
             "DATABASE_MISSING" or "DATABASE_STATE_MISMATCH" or "DATABASE_INTEGRITY_FAILED" =>
                 "データベースが見つからないか、インストール状態と一致しません。データを保全したまま停止しています。",
             "INSTALL_STATE_INVALID" => "インストール状態ファイル（install-state.json）を読み取れません。",

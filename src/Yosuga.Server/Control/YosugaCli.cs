@@ -2,6 +2,7 @@
 using System.Security.Principal;
 using System.Text.Json;
 using Yosuga.Core;
+using Yosuga.Server.Persistence;
 
 namespace Yosuga.Server.Control;
 
@@ -26,9 +27,18 @@ internal static class YosugaCli
                 return RunServer(root, verb);
             if (args is ["mcp", .. var mcp])
                 return McpRegistration.Run(root, mcp);
+            if (args is ["backup", var folder])
+                return Backup(root, Path.GetFullPath(folder));
+            if (args is ["restore", var file])
+                return Restore(root, Path.GetFullPath(file));
+            if (args is ["update", "recover"])
+                return Recover(root);
             Console.Error.WriteLine("Usage: yosuga [--root <path>] server <start|stop|restart|pause|resume|status>");
             Console.Error.WriteLine("       yosuga [--root <path>] mcp <install|uninstall> <claude|codex|all>");
             Console.Error.WriteLine("       yosuga [--root <path>] mcp status");
+            Console.Error.WriteLine("       yosuga [--root <path>] backup <folder>     (server must be stopped)");
+            Console.Error.WriteLine("       yosuga [--root <path>] restore <file.db>   (server must be stopped; starts it afterwards)");
+            Console.Error.WriteLine("       yosuga [--root <path>] update recover      (after a failed update; starts the server afterwards)");
             return 2;
         }
         catch (TimeoutException ex)
@@ -40,7 +50,7 @@ internal static class YosugaCli
         {
             Console.Error.WriteLine(ex.Message);
             return ex.Message is "INSTALLATION_CONFLICT" or "UPDATE_IN_PROGRESS" or
-                "UPDATE_RECOVERY_REQUIRED" or "SERVER_STOPPING" ? 6 : 1;
+                "UPDATE_RECOVERY_REQUIRED" or "SERVER_STOPPING" or "SERVER_RUNNING" or "UPDATE_NOT_FAILED" ? 6 : 1;
         }
     }
 
@@ -101,6 +111,61 @@ internal static class YosugaCli
         }
         Console.WriteLine(result.GetRawText());
         return 0;
+    }
+
+    private static int Backup(string root, string folder)
+    {
+        var result = WhileStopped(() => DatabaseMaintenance.Backup(root, folder, DateTimeOffset.UtcNow));
+        Console.WriteLine(JsonSerializer.Serialize(result, OutputOptions));
+        return 0;
+    }
+
+    private static int Restore(string root, string file)
+    {
+        var result = WhileStopped(() =>
+            DatabaseMaintenance.Restore(root, file, InstallDatabase.GetInstalledVersion(root), DateTimeOffset.UtcNow));
+        // 退避先を先に示す。続く起動が失敗しても元のDBの場所は利用者に残る。
+        Console.WriteLine(JsonSerializer.Serialize(result, OutputOptions));
+        ServerLauncher.Start(root);
+        return 0;
+    }
+
+    /// <summary>更新失敗（Failed）の状態から、現在のDBを検査して復旧し、サーバーを起動する。</summary>
+    private static int Recover(string root)
+    {
+        var result = WhileStopped(() => DatabaseMaintenance.Recover(root, InstallDatabase.GetInstalledVersion(root)));
+        Console.WriteLine(JsonSerializer.Serialize(result, OutputOptions));
+        ServerLauncher.Start(root);
+        return 0;
+    }
+
+    private static readonly JsonSerializerOptions OutputOptions =
+        new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+
+    /// <summary>
+    /// 起動要求を止めたうえでサーバーが動いていないことを確かめ、その間だけ <paramref name="operation"/> を行う。
+    /// 動いていれば SERVER_RUNNING（利用者が先に <c>yosuga server stop</c> する）。
+    /// </summary>
+    private static T WhileStopped<T>(Func<T> operation)
+    {
+        using var user = WindowsIdentity.GetCurrent();
+        using var launcher = InstalledServer.CreateUserMutex("Launch", user.User!);
+        using var server = InstalledServer.CreateUserMutex("Server", user.User!);
+        try
+        {
+            if (!launcher.WaitOne(TimeSpan.FromSeconds(60))) throw new TimeoutException("SERVER_START_TIMEOUT");
+        }
+        catch (AbandonedMutexException) { }
+        try
+        {
+            bool stopped;
+            try { stopped = server.WaitOne(0); }
+            catch (AbandonedMutexException) { stopped = true; }
+            if (!stopped) throw new InvalidOperationException("SERVER_RUNNING");
+            try { return operation(); }
+            finally { server.ReleaseMutex(); }
+        }
+        finally { launcher.ReleaseMutex(); }
     }
 
     private static int StopAndWait(string root)

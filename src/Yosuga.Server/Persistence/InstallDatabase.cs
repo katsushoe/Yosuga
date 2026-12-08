@@ -120,7 +120,7 @@ public static class InstallDatabase
             throw Failure("UPDATE_DATABASE_INCOMPATIBLE");
     }
 
-    private static string? GetInstalledVersion(string root)
+    internal static string? GetInstalledVersion(string root)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         return string.Equals(directory.Parent?.FullName, Path.Combine(root, "app"), StringComparison.OrdinalIgnoreCase) &&
