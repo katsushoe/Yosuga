@@ -94,7 +94,7 @@ internal static class InstalledServer
         app.UseYosugaWebUi();
         app.MapGet("/healthz", () => TypedResults.Ok(new { status = "ok" }));
         app.MapYosugaApi();
-        app.Run();
+        PortBinding.Run(app);
     }
 
     /// <summary>Validates settings.json before a launch so that callers get CONFIG_INVALID instead of SERVER_START_FAILED.</summary>

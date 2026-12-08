@@ -425,10 +425,13 @@ internal sealed class TrayContext : ApplicationContext
     {
         var code = error.Message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim() ?? "";
         var settings = Path.Combine(root, "config", "settings.json");
-        var configCause = code.Contains("CONFIG", StringComparison.Ordinal) ||
-            error.Message.Contains("settings.json", StringComparison.OrdinalIgnoreCase);
+        var portCause = code == "PORT_IN_USE";
+        var configCause = !portCause && (code.Contains("CONFIG", StringComparison.Ordinal) ||
+            error.Message.Contains("settings.json", StringComparison.OrdinalIgnoreCase));
         var cause = code switch
         {
+            _ when portCause => "設定したポート（settings.json の server.port）を別のプログラムが使用しているか、Windowsが予約しています。" +
+                "server.port を別の番号（1～65535）に変えてから、もう一度起動してください。",
             _ when configCause => "設定ファイル（settings.json）の内容が正しくありません。server.port に1～65535の整数を指定してください。",
             "UPDATE_IN_PROGRESS" => "更新処理の途中のため起動できません。更新の完了を待ってから再度起動してください。",
             "UPDATE_RECOVERY_REQUIRED" => "更新が失敗した状態のため起動できません。コマンドプロンプトで「yosuga update recover」を実行すると、" +
@@ -442,7 +445,7 @@ internal sealed class TrayContext : ApplicationContext
         };
         var text = $"{cause}{Environment.NewLine}{Environment.NewLine}エラー：{code}{Environment.NewLine}" +
             $"ログ：{Path.Combine(root, "logs")}";
-        if (configCause && File.Exists(settings))
+        if ((configCause || portCause) && File.Exists(settings))
         {
             var answer = ShowDialog(text + $"{Environment.NewLine}{Environment.NewLine}設定ファイルを開きますか？（「はい」で既定のエディターで開きます）",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Error, "Yosuga — サーバーを起動できません");
