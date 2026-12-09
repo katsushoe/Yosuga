@@ -8,10 +8,11 @@ internal sealed class ServerControl(string root)
 {
     internal async Task<ServerStatus> SendAsync(string command, CancellationToken cancellation)
     {
-        // Only starting needs the CLI (it launches the server process). Status polls every 2 seconds and the
-        // other commands talk to the control pipe in-process: a CLI process per poll cost a cold start and a
+        // Only start (it launches the server process) and stop-wait (the update worker waits for the server
+        // process to exit; the control pipe has no such command) need the CLI. Status polls every 2 seconds and
+        // the other commands talk to the control pipe in-process: a CLI process per poll cost a cold start and a
         // malware scan each time, and on a loaded machine sometimes missed the reply timeout.
-        if (command == "start") return await RunCliAsync(command, cancellation);
+        if (command is "start" or "stop-wait") return await RunCliAsync(command, cancellation);
         JsonElement? reply;
         try { reply = await ControlClient.SendAsync(root, command, TimeSpan.FromSeconds(30), cancellation); }
         catch (TimeoutException error) { throw new InvalidOperationException(error.Message, error); }
