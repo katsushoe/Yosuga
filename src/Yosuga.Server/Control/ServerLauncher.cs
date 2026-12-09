@@ -21,13 +21,7 @@ internal static class ServerLauncher
         {
             var executable = Yosuga.Core.Installation.ResolveApplication(root, "Yosuga.Tray.exe");
             if (File.Exists(executable))
-            {
-                var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true };
-                start.ArgumentList.Add("--install-root");
-                start.ArgumentList.Add(root);
-                start.ArgumentList.Add("--resume-update");
-                using var worker = Process.Start(start);
-            }
+                WindowsProcess.StartDetached(executable, root, "--install-root", root, "--resume-update");
             throw new InvalidOperationException("UPDATE_IN_PROGRESS");
         }
         if (stage is not (null or "Idle" or "Staged"))
