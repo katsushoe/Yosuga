@@ -32,6 +32,21 @@ if (OperatingSystem.IsWindows() && args is ["--delegate", var target, .. var for
     }
 }
 
+if (args is ["--adopt-installed-version"])
+{
+    // Run by setup after a reinstall; see Installation.AdoptInstalledVersion.
+    try
+    {
+        Installation.AdoptInstalledVersion(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..")));
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 if (args is not ["--install-root", var path] || !OperatingSystem.IsWindows())
 {
     Console.Error.WriteLine("Usage: Yosuga.StdioProxy --install-root <path>");
