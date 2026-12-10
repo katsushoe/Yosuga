@@ -105,4 +105,4 @@ TrayはGitHub Releasesに新しい版があるかを起動時に1回確認しま
 
 ## License
 
-ライセンスはまだ公開していません。
+Yosugaは[MITライセンス](LICENSE)で公開しています。

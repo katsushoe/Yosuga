@@ -43,7 +43,7 @@ try
     var proxy = new Proxy(Path.GetFullPath(path));
     var options = new McpServerOptions
     {
-        ServerInfo = new Implementation { Name = "Yosuga", Version = "1.0.0" },
+        ServerInfo = new Implementation { Name = "Yosuga", Version = typeof(Program).Assembly.GetName().Version!.ToString() },
         Handlers = new McpServerHandlers
         {
             ListToolsHandler = proxy.ListAsync,

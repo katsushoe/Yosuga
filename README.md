@@ -105,4 +105,4 @@ The Tray checks GitHub Releases for a newer version once when it starts. Choose 
 
 ## License
 
-A license has not been published yet.
+Yosuga is released under the [MIT License](LICENSE).

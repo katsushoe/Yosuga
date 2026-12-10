@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Iscc,
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.0.0',
+    # a.b.c.d (common versioning rule): the installer, the app folder and the executables all carry this version.
+    [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')][string]$Version = '1.0.0.0',
     [string]$ReleasePublicKey
 )
 
