@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.0.0"
 #endif
 
 [Setup]
@@ -109,8 +109,15 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Bin, UserPath: String;
+  ResultCode: Integer;
 begin
   if CurStep <> ssPostInstall then exit;
+  // A kept config\install-state.json from an earlier installation can name a version folder the
+  // uninstaller removed; point it at the version just installed.
+  if not (Exec(ExpandConstant('{app}\bin\Yosuga.StdioProxy.exe'), '--adopt-installed-version', '', SW_HIDE,
+    ewWaitUntilTerminated, ResultCode) and (ResultCode = 0)) then
+    SuppressibleMsgBox('Yosuga could not update its installation state (config\install-state.json).',
+      mbError, MB_OK, IDOK);
   if not WizardIsTaskSelected('path') then exit;
   Bin := ExpandConstant('{app}\bin');
   if not RegQueryStringValue(HKCU, 'Environment', 'Path', UserPath) then UserPath := '';

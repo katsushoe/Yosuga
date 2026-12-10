@@ -32,7 +32,6 @@ internal sealed class TrayContext : ApplicationContext
     private Bitmap? led;
     private Process? observed;
     private string? displayed;
-    private bool busy;
     private readonly SemaphoreSlim gate = new(1, 1);
     private int pollFailures;
     private bool checkingUpdate;
@@ -57,7 +56,7 @@ internal sealed class TrayContext : ApplicationContext
         var checkItem = new ToolStripMenuItem("更新を確認");
         checkItem.Click += async (_, _) => await CheckUpdateAsync(manual: true);
         downloadItem.Click += async (_, _) => await DownloadUpdateAsync();
-        applyItem.Click += (_, _) => ApplyUpdate();
+        applyItem.Click += async (_, _) => await ApplyUpdateAsync();
         var aboutItem = new ToolStripMenuItem("バージョン情報");
         aboutItem.Click += (_, _) => ShowAbout();
         var statusCheckItem = new ToolStripMenuItem("状態を確認");
@@ -106,7 +105,6 @@ internal sealed class TrayContext : ApplicationContext
             try { await gate.WaitAsync(closing.Token); }
             catch (OperationCanceledException) { return; }
         }
-        busy = true;
         try
         {
             if (command == "start")
@@ -153,12 +151,12 @@ internal sealed class TrayContext : ApplicationContext
             {
                 Display(state);
                 if (command == "start") ShowStartFailure(error);
-                else if (command is not null) NotifyError("サーバーを操作できませんでした。インストール先の logs フォルダーを確認してください。");
+                else if (command is not null) ShowError($"サーバーを操作できませんでした。{Environment.NewLine}{Environment.NewLine}" +
+                    $"ログ：{Path.Combine(root, "logs")}");
             }
         }
         finally
         {
-            busy = false;
             gate.Release();
         }
     }
@@ -196,13 +194,13 @@ internal sealed class TrayContext : ApplicationContext
     {
         await UpdateAsync(refresh: true);
         if (!closing.IsCancellationRequested)
-            notification.ShowBalloonTip(5000, "Yosuga", $"状態: {Describe(displayed ?? "Unknown")}", ToolTipIcon.Info);
+            ShowInfo($"サーバーの状態：{Describe(displayed ?? "Unknown")}");
     }
 
     private void OpenSettings()
     {
         var settings = Path.Combine(root, "config", "settings.json");
-        if (!File.Exists(settings)) { NotifyError("設定ファイル（settings.json）が見つかりません。"); return; }
+        if (!File.Exists(settings)) { ShowError($"設定ファイルが見つかりません。{Environment.NewLine}{Environment.NewLine}{settings}"); return; }
         OpenPath(settings, "設定ファイルを開けませんでした。");
     }
 
@@ -212,7 +210,7 @@ internal sealed class TrayContext : ApplicationContext
         catch (Exception error)
         {
             TrayLog.Error(root, error);
-            NotifyError(failure);
+            ShowError($"{failure}{Environment.NewLine}{Environment.NewLine}{path}");
         }
     }
 
@@ -220,9 +218,9 @@ internal sealed class TrayContext : ApplicationContext
     {
         var tray = typeof(TrayContext).Assembly.GetName().Version?.ToString(3) ?? "-";
         var active = Installation.ReadActiveVersion(root) ?? "未起動";
-        MessageBox.Show($"Yosuga{Environment.NewLine}{Environment.NewLine}アプリケーション：{active}{Environment.NewLine}" +
-            $"Tray：{tray}{Environment.NewLine}インストール先：{root}", "バージョン情報",
-            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        ShowDialog($"Yosuga{Environment.NewLine}{Environment.NewLine}アプリケーション：{active}{Environment.NewLine}" +
+            $"Tray：{tray}{Environment.NewLine}インストール先：{root}", MessageBoxButtons.OK, MessageBoxIcon.Information,
+            "バージョン情報");
     }
 
     private void OpenWeb()
@@ -231,68 +229,125 @@ internal sealed class TrayContext : ApplicationContext
         catch (Exception error)
         {
             TrayLog.Error(root, error);
-            NotifyError("管理画面を開けませんでした。");
+            ShowError("管理画面を開けませんでした。サーバーが稼働中か、設定ファイルのポート番号を確認してください。");
         }
     }
 
+    /// <summary>
+    /// The automatic check at startup only shows a balloon and names the version on the download item, so that it
+    /// never interrupts the user; a check the user chose always answers with a dialog.
+    /// </summary>
     private async Task CheckUpdateAsync(bool manual)
     {
-        if (checkingUpdate) return;
+        if (checkingUpdate)
+        {
+            if (manual) ShowInfo("更新の確認またはダウンロードを実行中です。完了してから、もう一度お試しください。");
+            return;
+        }
         checkingUpdate = true;
+        var offerDownload = false;
         try
         {
             var version = Installation.ReadActiveVersion(root);
             if (version is null)
             {
-                if (manual) NotifyError("更新を確認するには、最初にサーバーを起動してください。");
+                if (manual) ShowError("更新を確認するには、最初にサーバーを起動してください。");
                 return;
             }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             available = await ReleaseClient.CheckAsync(version, timeout.Token);
             if (closing.IsCancellationRequested) return;
-            downloadItem.Enabled = available is not null && updater.Stage == "Idle";
-            if (available is { } update)
-                notification.ShowBalloonTip(5000, "Yosuga", $"バージョン {update.Version} をダウンロードできます。", ToolTipIcon.Info);
-            else if (manual)
-                notification.ShowBalloonTip(5000, "Yosuga", "利用できる更新はありません。", ToolTipIcon.Info);
+            var idle = updater.Stage == "Idle";
+            downloadItem.Enabled = available is not null && idle;
+            downloadItem.Text = available is { } found ? $"更新をダウンロード（{found.Version}）" : "更新をダウンロード";
+            if (!manual)
+            {
+                if (available is { } update)
+                    notification.ShowBalloonTip(5000, "Yosuga", $"バージョン {update.Version} をダウンロードできます。", ToolTipIcon.Info);
+            }
+            else if (available is null)
+                ShowInfo($"利用できる更新はありません。{Environment.NewLine}{Environment.NewLine}現在のバージョン：{version}");
+            else if (updater.Stage == "Staged")
+                ShowInfo($"更新はダウンロード済みです。メニューの「更新を適用」で適用できます。");
+            else if (!idle)
+                ShowInfo($"バージョン {available.Version} があります。別の更新処理（{updater.Stage}）が終わってから、ダウンロードしてください。");
+            else
+                offerDownload = ShowDialog($"バージョン {available.Version} をダウンロードできます（現在：{version}）。{Environment.NewLine}{Environment.NewLine}" +
+                    "今すぐダウンロードしますか？", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes;
         }
         catch (Exception error)
         {
             if (closing.IsCancellationRequested) return;
             TrayLog.Error(root, error);
-            if (manual) NotifyError("更新を確認できませんでした。");
+            if (manual) ShowError($"更新を確認できませんでした。インターネット接続を確認してください。{Environment.NewLine}{Environment.NewLine}" +
+                $"ログ：{Path.Combine(root, "logs")}");
         }
         finally { checkingUpdate = false; }
+        if (offerDownload) await DownloadUpdateAsync();
     }
 
     private async Task DownloadUpdateAsync()
     {
-        if (checkingUpdate || available is not { } update) return;
+        if (checkingUpdate)
+        {
+            ShowInfo("更新の確認またはダウンロードを実行中です。完了してから、もう一度お試しください。");
+            return;
+        }
+        if (available is not { } update) return;
         checkingUpdate = true;
         downloadItem.Enabled = false;
+        var offerApply = false;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
             timeout.CancelAfter(TimeSpan.FromMinutes(15));
             await updater.DownloadAsync(update.Zip, update.Digest, timeout.Token);
-            if (!closing.IsCancellationRequested) applyItem.Enabled = true;
+            if (closing.IsCancellationRequested) return;
+            applyItem.Enabled = true;
+            offerApply = ShowDialog($"バージョン {update.Version} のダウンロードと検証が完了しました。{Environment.NewLine}{Environment.NewLine}" +
+                "今すぐ適用しますか？ 適用中はサーバーとこのアイコンがいったん終了し、新しいバージョンで起動し直します。" +
+                $"{Environment.NewLine}（「いいえ」の場合は、後でメニューの「更新を適用」から適用できます）",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes;
         }
         catch (Exception error)
         {
             if (closing.IsCancellationRequested) return;
             TrayLog.Error(root, error);
             downloadItem.Enabled = true;
-            NotifyError("更新をダウンロードまたは検証できませんでした。インストール先の logs フォルダーを確認してください。");
+            ShowError($"更新をダウンロードまたは検証できませんでした。{Environment.NewLine}{Environment.NewLine}" +
+                $"ログ：{Path.Combine(root, "logs")}");
         }
         finally { checkingUpdate = false; }
+        if (offerApply) await ApplyUpdateAsync();
     }
 
-    private void ApplyUpdate()
+    private async Task ApplyUpdateAsync()
     {
-        if (busy || checkingUpdate) return;
-        try { updater.HandOff(); ExitThread(); }
-        catch (Exception error) { TrayLog.Error(root, error); NotifyError("更新処理を開始できませんでした。"); }
+        if (checkingUpdate)
+        {
+            ShowInfo("更新の確認またはダウンロードを実行中です。完了してから、もう一度お試しください。");
+            return;
+        }
+        // A status poll runs every 2 seconds and takes most of that time: wait for it instead of dropping the click.
+        try { await gate.WaitAsync(closing.Token); }
+        catch (OperationCanceledException) { return; }
+        try
+        {
+            timer.Stop();
+            updater.HandOff();
+            ExitThread();
+        }
+        catch (Exception error)
+        {
+            TrayLog.Error(root, error);
+            if (!closing.IsCancellationRequested)
+            {
+                timer.Start();
+                ShowError($"更新処理を開始できませんでした。{Environment.NewLine}{Environment.NewLine}ログ：{Path.Combine(root, "logs")}");
+            }
+        }
+        finally { gate.Release(); }
     }
 
     private void Display(string state)
@@ -302,10 +357,11 @@ internal sealed class TrayContext : ApplicationContext
         var label = Describe(state);
         var color = state switch
         {
-            "Running" => Color.ForestGreen,
-            "Paused" or "Starting" or "Stopping" or "Conflict" => Color.Goldenrod,
-            "Error" => Color.Firebrick,
-            _ => Color.Gray
+            // The same lamp colors as the Itoguruma, Moyai and Githubie trays.
+            "Running" => Color.FromArgb(40, 190, 70),
+            "Paused" or "Starting" or "Stopping" or "Conflict" => Color.FromArgb(240, 170, 30),
+            "Error" => Color.FromArgb(215, 50, 45),
+            _ => Color.FromArgb(150, 150, 150)
         };
         startItem.Enabled = state is "Stopped" or "Error" or "Conflict";
         stopItem.Enabled = state is "Running" or "Paused";
@@ -322,6 +378,7 @@ internal sealed class TrayContext : ApplicationContext
         var size = SystemInformation.SmallIconSize;
         using var bitmap = new Bitmap(size.Width, size.Height);
         using var canvas = Graphics.FromImage(bitmap);
+        canvas.Clear(Color.Transparent);
         using (var resource = typeof(TrayContext).Assembly.GetManifestResourceStream("Yosuga.Tray.Icon")
             ?? throw new InvalidOperationException("TRAY_ICON_MISSING"))
         using (var application = new Icon(resource, size))
@@ -370,13 +427,17 @@ internal sealed class TrayContext : ApplicationContext
     {
         var code = error.Message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim() ?? "";
         var settings = Path.Combine(root, "config", "settings.json");
-        var configCause = code.Contains("CONFIG", StringComparison.Ordinal) ||
-            error.Message.Contains("settings.json", StringComparison.OrdinalIgnoreCase);
+        var portCause = code == "PORT_IN_USE";
+        var configCause = !portCause && (code.Contains("CONFIG", StringComparison.Ordinal) ||
+            error.Message.Contains("settings.json", StringComparison.OrdinalIgnoreCase));
         var cause = code switch
         {
+            _ when portCause => "設定したポート（settings.json の server.port）を別のプログラムが使用しているか、Windowsが予約しています。" +
+                "server.port を別の番号（1～65535）に変えてから、もう一度起動してください。",
             _ when configCause => "設定ファイル（settings.json）の内容が正しくありません。server.port に1～65535の整数を指定してください。",
             "UPDATE_IN_PROGRESS" => "更新処理の途中のため起動できません。更新の完了を待ってから再度起動してください。",
-            "UPDATE_RECOVERY_REQUIRED" => "更新が失敗した状態のため起動できません。ログを確認し、更新の再適用またはバックアップからの復元が必要です。",
+            "UPDATE_RECOVERY_REQUIRED" => "更新が失敗した状態のため起動できません。コマンドプロンプトで「yosuga update recover」を実行すると、" +
+                "データを検査してから復旧し、サーバーを起動します。復旧できない場合は「yosuga restore <バックアップファイル>」で復元してください。",
             "DATABASE_MISSING" or "DATABASE_STATE_MISMATCH" or "DATABASE_INTEGRITY_FAILED" =>
                 "データベースが見つからないか、インストール状態と一致しません。データを保全したまま停止しています。",
             "INSTALL_STATE_INVALID" => "インストール状態ファイル（install-state.json）を読み取れません。",
@@ -386,17 +447,10 @@ internal sealed class TrayContext : ApplicationContext
         };
         var text = $"{cause}{Environment.NewLine}{Environment.NewLine}エラー：{code}{Environment.NewLine}" +
             $"ログ：{Path.Combine(root, "logs")}";
-        using var owner = new Form
+        if ((configCause || portCause) && File.Exists(settings))
         {
-            TopMost = true, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen,
-            FormBorderStyle = FormBorderStyle.None, Size = new Size(1, 1), Opacity = 0
-        };
-        owner.Show();
-        owner.Activate();
-        if (configCause && File.Exists(settings))
-        {
-            var answer = MessageBox.Show(owner, text + $"{Environment.NewLine}{Environment.NewLine}設定ファイルを開きますか？（「はい」で既定のエディターで開きます）",
-                "Yosuga — サーバーを起動できません", MessageBoxButtons.YesNo, MessageBoxIcon.Error);
+            var answer = ShowDialog(text + $"{Environment.NewLine}{Environment.NewLine}設定ファイルを開きますか？（「はい」で既定のエディターで開きます）",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Error, "Yosuga — サーバーを起動できません");
             if (answer == DialogResult.Yes)
             {
                 // The default editor associated with .json; Notepad when no association exists.
@@ -410,11 +464,33 @@ internal sealed class TrayContext : ApplicationContext
         }
         else
         {
-            MessageBox.Show(owner, text, "Yosuga — サーバーを起動できません", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            ShowDialog(text, MessageBoxButtons.OK, MessageBoxIcon.Error, "Yosuga — サーバーを起動できません");
         }
     }
 
+    /// <summary>Background events only: a balloon is not shown at all when Windows notifications are off.</summary>
     private void NotifyError(string text) => notification.ShowBalloonTip(5000, "Yosuga", text, ToolTipIcon.Error);
+
+    /// <summary>
+    /// Results of menu commands the user chose. A dialog is used instead of a balloon so that the result is
+    /// visible even when Windows notifications are turned off.
+    /// </summary>
+    private static DialogResult ShowDialog(string text, MessageBoxButtons buttons, MessageBoxIcon kind,
+        string title = "Yosuga")
+    {
+        using var owner = new Form
+        {
+            TopMost = true, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen,
+            FormBorderStyle = FormBorderStyle.None, Size = new Size(1, 1), Opacity = 0
+        };
+        owner.Show();
+        owner.Activate();
+        return MessageBox.Show(owner, text, title, buttons, kind);
+    }
+
+    private static void ShowInfo(string text) => ShowDialog(text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+    private static void ShowError(string text) => ShowDialog(text, MessageBoxButtons.OK, MessageBoxIcon.Error);
 
     protected override void ExitThreadCore()
     {

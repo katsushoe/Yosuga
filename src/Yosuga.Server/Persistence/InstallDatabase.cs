@@ -120,7 +120,7 @@ public static class InstallDatabase
             throw Failure("UPDATE_DATABASE_INCOMPATIBLE");
     }
 
-    private static string? GetInstalledVersion(string root)
+    internal static string? GetInstalledVersion(string root)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         return string.Equals(directory.Parent?.FullName, Path.Combine(root, "app"), StringComparison.OrdinalIgnoreCase) &&
@@ -128,24 +128,7 @@ public static class InstallDatabase
             ? directory.Name : null;
     }
 
-    private static void Save(string path, JsonObject state)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
-            {
-                JsonSerializer.Serialize(file, state);
-                file.Flush(flushToDisk: true);
-            }
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-    }
+    private static void Save(string path, JsonObject state) => Yosuga.Core.StateFile.Write(path, state);
 
     private static InvalidOperationException Failure(string code) => new(code);
 }

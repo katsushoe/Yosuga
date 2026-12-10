@@ -3,21 +3,22 @@ using System.Text.Json;
 
 namespace Yosuga.Server.Control;
 
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class ControlPipe(string name, string installId, ServerLifecycle lifecycle,
     IHostApplicationLifetime lifetime, ILogger<ControlPipe> logger) : BackgroundService
 {
-    public static string Name(string sid) => $"Yosuga.Control.{sid}";
+    public static string Name(string sid) => Yosuga.Core.ControlClient.PipeName(sid);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // A new listening instance is created as soon as a client connects, and each connection is served on
         // its own task. With a single instance, one slow client (a CLI process stalled by CPU load) held the
         // pipe, so other callers timed out in Connect and wrongly reported the server as stopped.
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new InvalidOperationException("WINDOWS_IDENTITY_MISSING");
         while (!stoppingToken.IsCancellationRequested)
         {
-            var pipe = new NamedPipeServerStream(name, PipeDirection.InOut,
-                NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            var pipe = Yosuga.Core.ControlPipeSecurity.CreateServer(name, user);
             try
             {
                 await pipe.WaitForConnectionAsync(stoppingToken);

@@ -48,7 +48,7 @@ if (args is [("--install-root" or "--start"), var installRoot])
     return;
 }
 
-if (args.Length != 0 && args[0] is "server" or "mcp" or "--root")
+if (args.Length != 0 && args[0] is "server" or "mcp" or "backup" or "restore" or "update" or "--root")
 {
     Environment.ExitCode = OperatingSystem.IsWindows() ? YosugaCli.Run(args) : 2;
     return;

@@ -54,11 +54,19 @@ try {
     Invoke-Uninstall
     if ((Test-Path -LiteralPath $launcher) -or -not (Test-Path -LiteralPath $database) -or
         -not (Test-Path -LiteralPath $settings)) { throw 'Uninstall did not preserve the expected files' }
+    # The kept state may name another version (one a Tray update added); the uninstaller removed its folder.
+    $kept = Get-Content -LiteralPath $state -Raw | ConvertFrom-Json
+    $kept.current_version = '0.9.0.0'
+    [IO.File]::WriteAllText($state, ($kept | ConvertTo-Json -Depth 5 -Compress))
 
     Invoke-Setup
     Invoke-Control 'start'
     $after = (Get-Content -LiteralPath $state -Raw | ConvertFrom-Json).database_instance_id
     if ($after -ne $before) { throw 'Reinstall did not preserve database identity' }
+    $installed = (Get-Content -LiteralPath (Join-Path $root 'bin\initial-version.txt') -Raw).Trim()
+    if ((Get-Content -LiteralPath $state -Raw | ConvertFrom-Json).current_version -ne $installed) {
+        throw 'Reinstall did not adopt the installed version'
+    }
     $collections = Invoke-RestMethod "$address/api/v1/collections"
     if (-not $collections.success -or ($collections.data | ConvertTo-Json -Depth 8) -notmatch 'Install smoke') {
         throw 'Reinstall did not preserve collection'
