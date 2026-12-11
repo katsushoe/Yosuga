@@ -32,12 +32,14 @@ if (OperatingSystem.IsWindows() && args is ["--delegate", var target, .. var for
     }
 }
 
-if (args is ["--adopt-installed-version"])
+if (args is [var setupStep] && setupStep is "--adopt-installed-version" or "--remove-program-versions")
 {
-    // Run by setup after a reinstall; see Installation.AdoptInstalledVersion.
+    // Run by the installer; see Installation.AdoptInstalledVersion and Installation.RemoveProgramVersions.
     try
     {
-        Installation.AdoptInstalledVersion(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..")));
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+        if (setupStep == "--adopt-installed-version") Installation.AdoptInstalledVersion(root);
+        else Installation.RemoveProgramVersions(root);
         return 0;
     }
     catch (Exception ex)

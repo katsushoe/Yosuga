@@ -38,6 +38,37 @@ public sealed class AdoptInstalledVersionTests : IDisposable
     }
 
     [Fact]
+    public void Upgrade_OverOlderVersion_SwitchesAndKeepsItForRollback()
+    {
+        Install("1.1.0.0");
+        Directory.CreateDirectory(Path.Combine(root, "app", "1.0.0.0"));
+        WriteState("1.0.0.0", "0.9.0.0", """{"stage":"Idle"}""");
+
+        Assert.True(Installation.AdoptInstalledVersion(root));
+
+        var state = ReadState();
+        Assert.Equal("1.1.0.0", state["current_version"]!.GetValue<string>());
+        Assert.Equal("1.0.0.0", state["previous_version"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void RemoveProgramVersions_KeepsUserFolders()
+    {
+        Install("1.0.0.0");
+        Directory.CreateDirectory(Path.Combine(root, "app", "1.0.1.0"));
+        Directory.CreateDirectory(Path.Combine(root, "updates", "work"));
+        foreach (var name in new[] { "config", "data", "logs" })
+            Directory.CreateDirectory(Path.Combine(root, name));
+
+        Installation.RemoveProgramVersions(root);
+
+        Assert.False(Directory.Exists(Path.Combine(root, "app")));
+        Assert.False(Directory.Exists(Path.Combine(root, "updates")));
+        Assert.Equal(["bin", "config", "data", "logs"],
+            Directory.GetDirectories(root).Select(path => Path.GetFileName(path)!).Order().ToArray());
+    }
+
+    [Fact]
     public void Reinstall_DuringUnfinishedUpdate_LeavesStateForRecovery()
     {
         Install("1.0.0.0");

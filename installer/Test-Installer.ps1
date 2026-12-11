@@ -1,21 +1,32 @@
-param([Parameter(Mandatory)][string]$Setup)
+param(
+    [Parameter(Mandatory)][string]$Msi,
+    # Optional newer MSI: after the reinstall, upgrade to it and check the data and the active version.
+    [string]$UpgradeMsi
+)
 
 $ErrorActionPreference = 'Stop'
-$setupPath = (Resolve-Path -LiteralPath $Setup).Path
+$msiPath = (Resolve-Path -LiteralPath $Msi).Path
 $repo = Split-Path -Parent $PSScriptRoot
 $root = Join-Path $repo ".local\install smoke $([guid]::NewGuid().ToString('N'))"
-$registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{61C639C0-B913-437A-B045-0B2736B00CEB}_is1'
-if (Test-Path -LiteralPath $registry) { throw 'Use a Windows profile without a registered Yosuga installation' }
+$logs = Join-Path $repo ".local\install smoke logs"
+New-Item -ItemType Directory -Force $logs | Out-Null
+if (Get-ItemProperty -LiteralPath 'HKCU:\Software\Akatsukisoft\Yosuga' -Name InstallDirectory -ErrorAction SilentlyContinue) {
+    throw 'Use a Windows profile without an installed Yosuga MSI'
+}
 $portReservation = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $portReservation.Start()
 $port = $portReservation.LocalEndpoint.Port
 $portReservation.Stop()
 $address = "http://127.0.0.1:$port"
 
-function Invoke-Setup {
-    $process = Start-Process -FilePath $setupPath -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES',
-        '/NORESTART', '/TASKS=""', ('/DIR="' + $root + '"') -Wait -PassThru -WindowStyle Hidden
-    if ($process.ExitCode) { throw "Setup exit $($process.ExitCode)" }
+function Invoke-Msi([string[]]$Arguments, [string]$Name) {
+    $log = Join-Path $logs "$Name-$([guid]::NewGuid().ToString('N')).log"
+    $process = Start-Process msiexec.exe -ArgumentList ($Arguments + @('/qn', '/norestart', '/l*v', "`"$log`"")) -Wait -PassThru
+    if ($process.ExitCode) { throw "msiexec $Name exit $($process.ExitCode) (log: $log)" }
+}
+
+function Invoke-Setup([string]$Path, [string]$Name) {
+    Invoke-Msi @('/i', "`"$Path`"", "INSTALLFOLDER=`"$root\`"", 'YOSUGA_STARTUP=0', 'YOSUGA_PATH=0') $Name
 }
 
 function Invoke-Control([string]$Verb, [string]$ExpectedState) {
@@ -26,20 +37,27 @@ function Invoke-Control([string]$Verb, [string]$ExpectedState) {
     }
 }
 
-function Invoke-Uninstall {
-    $uninstaller = Join-Path $root 'unins000.exe'
-    $process = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES',
-        '/NORESTART' -Wait -PassThru -WindowStyle Hidden
-    if ($process.ExitCode) { throw "Uninstaller exit $($process.ExitCode)" }
+function Read-State { Get-Content -LiteralPath $state -Raw | ConvertFrom-Json }
+
+function Assert-Collection {
+    $collections = Invoke-RestMethod "$address/api/v1/collections"
+    if (-not $collections.success -or ($collections.data | ConvertTo-Json -Depth 8) -notmatch 'Install smoke') {
+        throw 'The collection was not preserved'
+    }
 }
 
-Invoke-Setup
+Invoke-Setup $msiPath 'install'
+$installed = $true
 $launcher = Join-Path $root 'bin\Yosuga.StdioProxy.exe'
 $settings = Join-Path $root 'config\settings.json'
 $database = Join-Path $root 'data\yosuga.db'
 $state = Join-Path $root 'config\install-state.json'
-[IO.File]::WriteAllText($settings, (@{ server = @{ port = $port } } | ConvertTo-Json -Compress))
 try {
+    if (-not (Test-Path -LiteralPath (Join-Path $root 'logs')) -or
+        (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Yosuga -ErrorAction SilentlyContinue)) {
+        throw 'Install created unexpected folders or options'
+    }
+    [IO.File]::WriteAllText($settings, (@{ server = @{ port = $port } } | ConvertTo-Json -Compress))
     Invoke-Control 'start'
     Invoke-Control 'status' 'Running'
     Invoke-Control 'pause' 'Paused'
@@ -49,29 +67,44 @@ try {
     $request = @{ Method = 'Post'; ContentType = 'application/json'; Body = '{"name":"Install smoke"}' }
     $collection = Invoke-RestMethod "$address/api/v1/collections" @request
     if (-not $collection.success) { throw 'Smoke collection was not created' }
-    $before = (Get-Content -LiteralPath $state -Raw | ConvertFrom-Json).database_instance_id
+    $before = (Read-State).database_instance_id
 
-    Invoke-Uninstall
-    if ((Test-Path -LiteralPath $launcher) -or -not (Test-Path -LiteralPath $database) -or
-        -not (Test-Path -LiteralPath $settings)) { throw 'Uninstall did not preserve the expected files' }
+    # Uninstall while the server runs: the uninstaller stops it and keeps config, data and logs.
+    Invoke-Msi @('/x', "`"$msiPath`"") 'uninstall'
+    $installed = $false
+    if ((Test-Path -LiteralPath $launcher) -or (Test-Path -LiteralPath (Join-Path $root 'app')) -or
+        -not (Test-Path -LiteralPath $database) -or -not (Test-Path -LiteralPath $settings)) {
+        throw 'Uninstall did not preserve the expected files'
+    }
     # The kept state may name another version (one a Tray update added); the uninstaller removed its folder.
-    $kept = Get-Content -LiteralPath $state -Raw | ConvertFrom-Json
+    $kept = Read-State
     $kept.current_version = '0.9.0.0'
     [IO.File]::WriteAllText($state, ($kept | ConvertTo-Json -Depth 5 -Compress))
 
-    Invoke-Setup
+    Invoke-Setup $msiPath 'reinstall'
+    $installed = $true
     Invoke-Control 'start'
-    $after = (Get-Content -LiteralPath $state -Raw | ConvertFrom-Json).database_instance_id
-    if ($after -ne $before) { throw 'Reinstall did not preserve database identity' }
-    $installed = (Get-Content -LiteralPath (Join-Path $root 'bin\initial-version.txt') -Raw).Trim()
-    if ((Get-Content -LiteralPath $state -Raw | ConvertFrom-Json).current_version -ne $installed) {
-        throw 'Reinstall did not adopt the installed version'
+    if ((Read-State).database_instance_id -ne $before) { throw 'Reinstall did not preserve database identity' }
+    $version = (Get-Content -LiteralPath (Join-Path $root 'bin\initial-version.txt') -Raw).Trim()
+    if ((Read-State).current_version -ne $version) { throw 'Reinstall did not adopt the installed version' }
+    Assert-Collection
+    $result = 'PASS: install, server control, Web UI, uninstall, persisted database, reinstall'
+
+    if ($UpgradeMsi) {
+        # Upgrade while the server runs: the old product (and its version folder) is removed first, so there is
+        # nothing to roll back to.
+        Invoke-Setup (Resolve-Path -LiteralPath $UpgradeMsi).Path 'upgrade'
+        $msiPath = (Resolve-Path -LiteralPath $UpgradeMsi).Path
+        Invoke-Control 'start'
+        $upgraded = (Get-Content -LiteralPath (Join-Path $root 'bin\initial-version.txt') -Raw).Trim()
+        $after = Read-State
+        if ($upgraded -eq $version -or $after.current_version -ne $upgraded -or $null -ne $after.previous_version -or
+            $after.database_instance_id -ne $before) { throw 'Upgrade did not switch to the new version' }
+        if (Test-Path -LiteralPath (Join-Path $root "app\$version")) { throw 'Upgrade left the replaced version folder' }
+        Assert-Collection
+        $result += ', upgrade'
     }
-    $collections = Invoke-RestMethod "$address/api/v1/collections"
-    if (-not $collections.success -or ($collections.data | ConvertTo-Json -Depth 8) -notmatch 'Install smoke') {
-        throw 'Reinstall did not preserve collection'
-    }
-    'PASS: install, server control, Web UI, uninstall, persisted database, reinstall'
+    $result
 } finally {
-    if (Test-Path -LiteralPath (Join-Path $root 'unins000.exe')) { Invoke-Uninstall }
+    if ($installed) { Invoke-Msi @('/x', "`"$msiPath`"") 'cleanup' }
 }

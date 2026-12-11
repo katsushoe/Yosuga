@@ -1,0 +1,175 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <!-- Per-user x64 MSI. Built by Build-Installer.ps1 with -d ProductVersion (a.b.c.d) and -d Payload (publish output). -->
+  <Package Name="Yosuga" Manufacturer="Akatsukisoft" Version="$(ProductVersion)"
+           UpgradeCode="A9E44D34-3E16-4DE1-AAD3-438B1239FC9E" Scope="perUser" Language="1033" Codepage="65001">
+    <SummaryInformation Description="Yosuga installer" Manufacturer="Akatsukisoft" />
+    <!-- MSI compares only the first three version fields, so a.b.c.d releases that differ in d must still upgrade. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of Yosuga is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="YosugaIcon" SourceFile="$(sys.SOURCEFILEDIR)..\assets\yosuga.ico" />
+    <Property Id="ARPPRODUCTICON" Value="YosugaIcon" />
+
+    <!-- Upgrades, repairs and uninstalls use the folder of the existing installation. -->
+    <Property Id="YOSUGA_INSTALLED_DIR" Secure="yes">
+      <RegistrySearch Id="InstalledDirectory" Root="HKCU" Key="Software\Akatsukisoft\Yosuga" Name="InstallDirectory" Type="raw" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[YOSUGA_INSTALLED_DIR]" After="AppSearch" Sequence="both"
+                 Condition="YOSUGA_INSTALLED_DIR AND (Installed OR WIX_UPGRADE_DETECTED)" />
+
+    <!-- Options: "1" or "0". Empty means "the previous choice, otherwise 1"; msiexec can pass either value. -->
+    <Property Id="YOSUGA_STARTUP" Secure="yes" />
+    <Property Id="YOSUGA_PATH" Secure="yes" />
+    <Property Id="YOSUGA_PREVIOUS_STARTUP" Secure="yes">
+      <RegistrySearch Id="PreviousStartup" Root="HKCU" Key="Software\Akatsukisoft\Yosuga" Name="Startup" Type="raw" />
+    </Property>
+    <Property Id="YOSUGA_PREVIOUS_PATH" Secure="yes">
+      <RegistrySearch Id="PreviousPath" Root="HKCU" Key="Software\Akatsukisoft\Yosuga" Name="Path" Type="raw" />
+    </Property>
+    <SetProperty Id="YOSUGA_STARTUP" Action="UsePreviousStartup" Value="[YOSUGA_PREVIOUS_STARTUP]" After="AppSearch"
+                 Sequence="both" Condition="NOT YOSUGA_STARTUP AND YOSUGA_PREVIOUS_STARTUP" />
+    <SetProperty Id="YOSUGA_STARTUP" Action="DefaultStartup" Value="1" After="UsePreviousStartup"
+                 Sequence="both" Condition="NOT YOSUGA_STARTUP" />
+    <SetProperty Id="YOSUGA_PATH" Action="UsePreviousPath" Value="[YOSUGA_PREVIOUS_PATH]" After="AppSearch"
+                 Sequence="both" Condition="NOT YOSUGA_PATH AND YOSUGA_PREVIOUS_PATH" />
+    <SetProperty Id="YOSUGA_PATH" Action="DefaultPath" Value="1" After="UsePreviousPath"
+                 Sequence="both" Condition="NOT YOSUGA_PATH" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="Yosuga">
+        <Directory Id="AppFolder" Name="app">
+          <Directory Id="VersionFolder" Name="$(ProductVersion)" />
+        </Directory>
+        <Directory Id="BinFolder" Name="bin" />
+        <Directory Id="ConfigFolder" Name="config" />
+        <Directory Id="DataFolder" Name="data" />
+        <Directory Id="LogsFolder" Name="logs" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="InstallLocation" Guid="62C4B12F-2B36-4E25-8E70-CBE2BA758765">
+        <RegistryValue Root="HKCU" Key="Software\Akatsukisoft\Yosuga" Name="InstallDirectory" Type="string"
+                       Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\Akatsukisoft\Yosuga" Name="Startup" Type="string" Value="[YOSUGA_STARTUP]" />
+        <RegistryValue Root="HKCU" Key="Software\Akatsukisoft\Yosuga" Name="Path" Type="string" Value="[YOSUGA_PATH]" />
+        <RemoveFolder Id="RemoveAppFolder" Directory="AppFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveVersionFolder" Directory="VersionFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveBinFolder" Directory="BinFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      </Component>
+      <!-- config, data and logs hold the user's settings, database and logs: created here, never removed. -->
+      <Component Id="UserFolders" Guid="72FDA44E-7CBC-43DF-B621-35D332D3342D" Permanent="yes">
+        <RegistryValue Root="HKCU" Key="Software\Akatsukisoft\Yosuga" Name="UserFolders" Type="integer" Value="1" KeyPath="yes" />
+        <CreateFolder Directory="ConfigFolder" />
+        <CreateFolder Directory="DataFolder" />
+        <CreateFolder Directory="LogsFolder" />
+      </Component>
+      <Component Id="StartMenuShortcut" Guid="B461C18D-CCC7-47BF-91A3-ABC631BB81DD">
+        <RegistryValue Root="HKCU" Key="Software\Akatsukisoft\Yosuga" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="StartMenuYosuga" Directory="ProgramMenuFolder" Name="Yosuga" Target="[BinFolder]Yosuga.StdioProxy.exe"
+                  Arguments="--delegate tray" WorkingDirectory="BinFolder" Icon="YosugaIcon" Show="minimized" />
+      </Component>
+      <Component Id="StartAtSignIn" Guid="FCB56BA7-1361-454B-B8C9-0FC294B5D284" Condition="YOSUGA_STARTUP = &quot;1&quot;">
+        <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Yosuga" Type="string"
+                       Value="&quot;[BinFolder]Yosuga.StdioProxy.exe&quot; --delegate tray" KeyPath="yes" />
+      </Component>
+      <Component Id="UserPath" Guid="8D9F5BC7-5E81-43D1-81C0-A2FC9D1AD2C1" Condition="YOSUGA_PATH = &quot;1&quot;">
+        <RegistryValue Root="HKCU" Key="Software\Akatsukisoft\Yosuga" Name="PathEntry" Type="string" Value="[BinFolder]" KeyPath="yes" />
+        <Environment Id="UserPathEntry" Name="PATH" Value="[BinFolder]" Action="set" Part="last" System="no" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="ConfigFolder">
+      <?ifdef ReleasePublicKey ?>
+      <!-- Configuration: kept on upgrade and uninstall, never replaced. -->
+      <Component Id="ReleasePublicKey" Permanent="yes" NeverOverwrite="yes">
+        <File Id="ReleasePublicKeyFile" Source="$(ReleasePublicKey)" Name="release-public-key.pem" KeyPath="yes" />
+      </Component>
+      <?endif?>
+    </DirectoryRef>
+
+    <ComponentGroup Id="ApplicationFiles" Directory="VersionFolder">
+      <Files Include="$(Payload)\app\**" />
+    </ComponentGroup>
+    <ComponentGroup Id="LauncherFiles" Directory="BinFolder">
+      <Files Include="$(Payload)\bin\**" />
+    </ComponentGroup>
+
+    <Feature Id="ProductFeature" Title="Yosuga" Level="1">
+      <ComponentGroupRef Id="ApplicationFiles" />
+      <ComponentGroupRef Id="LauncherFiles" />
+      <ComponentRef Id="InstallLocation" />
+      <ComponentRef Id="UserFolders" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="StartAtSignIn" />
+      <ComponentRef Id="UserPath" />
+      <?ifdef ReleasePublicKey ?>
+      <ComponentRef Id="ReleasePublicKey" />
+      <?endif?>
+    </Feature>
+
+    <!-- Stop the running Tray and server of the existing installation before files are replaced or removed. -->
+    <SetProperty Id="YOSUGA_LAUNCHER" Value="[YOSUGA_INSTALLED_DIR]bin\Yosuga.StdioProxy.exe" After="AppSearch"
+                 Sequence="execute" Condition="YOSUGA_INSTALLED_DIR" />
+    <CustomAction Id="StopTray" Property="YOSUGA_LAUNCHER" ExeCommand="--delegate tray --shutdown"
+                  Execute="immediate" Impersonate="yes" Return="check" />
+    <CustomAction Id="StopServer" Property="YOSUGA_LAUNCHER" ExeCommand="--delegate cli server stop-wait"
+                  Execute="immediate" Impersonate="yes" Return="check" />
+    <!-- A kept config\install-state.json can name a version folder that is gone (an uninstall or an upgrade
+         removed it), or an older version than the one installed: point it at the installed version. -->
+    <CustomAction Id="AdoptInstalledVersion" Directory="BinFolder"
+                  ExeCommand="&quot;[BinFolder]Yosuga.StdioProxy.exe&quot; --adopt-installed-version"
+                  Execute="deferred" Impersonate="yes" Return="check" />
+    <!-- Version folders added by Tray updates and update work files are not MSI files; remove them on uninstall. -->
+    <CustomAction Id="RemoveProgramVersions" Directory="BinFolder"
+                  ExeCommand="&quot;[BinFolder]Yosuga.StdioProxy.exe&quot; --remove-program-versions"
+                  Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="StartTray" Directory="BinFolder"
+                  ExeCommand="&quot;[BinFolder]Yosuga.StdioProxy.exe&quot; --delegate tray"
+                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="StopTray" Before="InstallValidate" Condition="YOSUGA_LAUNCHER AND (Installed OR WIX_UPGRADE_DETECTED)" />
+      <Custom Action="StopServer" After="StopTray" Condition="YOSUGA_LAUNCHER AND (Installed OR WIX_UPGRADE_DETECTED)" />
+      <Custom Action="AdoptInstalledVersion" After="InstallFiles" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="RemoveProgramVersions" Before="RemoveFiles"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+    <!-- The execute sequence runs in the installer service; start the Tray from the UI side so it reaches the desktop. -->
+    <InstallUISequence>
+      <Custom Action="StartTray" After="ExecuteAction" Condition="NOT Installed AND NOT REMOVE~=&quot;ALL&quot;" />
+    </InstallUISequence>
+
+    <UI>
+      <Dialog Id="OptionsDialog" Width="370" Height="230" Title="Yosuga Setup">
+        <Control Id="Title" Type="Text" X="20" Y="15" Width="330" Height="20" Text="{\WixUI_Font_Title}Install Yosuga" />
+        <Control Id="FolderLabel" Type="Text" X="20" Y="45" Width="330" Height="12" Text="Install folder:"
+                 DisableCondition="WIX_UPGRADE_DETECTED" />
+        <Control Id="Folder" Type="PathEdit" X="20" Y="60" Width="330" Height="18" Property="INSTALLFOLDER"
+                 DisableCondition="WIX_UPGRADE_DETECTED" />
+        <Control Id="Startup" Type="CheckBox" X="20" Y="95" Width="330" Height="18" Property="YOSUGA_STARTUP"
+                 CheckBoxValue="1" Text="Start Yosuga when I sign in" />
+        <Control Id="Path" Type="CheckBox" X="20" Y="118" Width="330" Height="18" Property="YOSUGA_PATH"
+                 CheckBoxValue="1" Text="Add Yosuga to my user PATH" />
+        <Control Id="Note" Type="Text" X="20" Y="145" Width="330" Height="25"
+                 Text="Your data, settings and logs (data, config, logs) are kept when Yosuga is upgraded or uninstalled." />
+        <Control Id="Install" Type="PushButton" X="220" Y="195" Width="65" Height="20" Default="yes" Text="Install">
+          <Publish Property="YOSUGA_STARTUP" Value="0" Condition="NOT YOSUGA_STARTUP" />
+          <Publish Property="YOSUGA_PATH" Value="0" Condition="NOT YOSUGA_PATH" />
+          <Publish Event="SetTargetPath" Value="INSTALLFOLDER" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="295" Y="195" Width="55" Height="20" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="OptionsDialog" Before="ExecuteAction" Condition="NOT Installed" />
+      </InstallUISequence>
+    </UI>
+    <ui:WixUI Id="WixUI_Minimal" />
+  </Package>
+</Wix>
