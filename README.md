@@ -6,7 +6,7 @@ Yosuga is a Windows app for keeping structured data: collections of records with
 
 ## Getting Started
 
-1. Run `Yosuga-<version>-win-x64-setup.exe` and keep the two options "Start Yosuga when I sign in" and "Add Yosuga to my user PATH" selected.
+1. Run `Yosuga-<version>-win-x64.msi` and keep the two options "Start Yosuga when I sign in" and "Add Yosuga to my user PATH" selected.
 2. When setup finishes, the Yosuga icon appears in the notification area of the taskbar and the server starts. A green dot on the icon means it is running.
 3. Right-click the icon and choose **管理画面を開く** (Open management screen), or double-click the icon. The screen opens at `http://127.0.0.1:18765/`.
 4. Add a collection, add fields, then add and edit records directly in the table.
@@ -22,16 +22,18 @@ Requirements: Windows 10 or 11 (x64). No administrator rights are needed; Yosuga
 | --- | --- |
 | Default folder | `%LOCALAPPDATA%\Yosuga` (you can choose another folder in setup) |
 | Start menu | `Yosuga` |
-| Option "Start Yosuga when I sign in" | Adds `Yosuga` to your Startup folder |
+| Option "Start Yosuga when I sign in" | Registers Yosuga to start when you sign in to Windows (`HKCU\...\Run`) |
 | Option "Add Yosuga to my user PATH" | Adds `<install folder>\bin` to your user `PATH`, so `yosuga` works in new terminals |
 
-Setup refuses a folder that already contains Yosuga. To move to a newer version, use the Tray update menu (see [Updates](#updates)).
+To move to a newer version, use the Tray update menu (see [Updates](#updates)), or run the MSI of the newer version: it stops Yosuga, replaces the program files in the same folder and keeps your choices for the two options. Installing an older MSI over a newer one is refused.
 
-Uninstall from Windows **Settings > Apps > Installed apps > Yosuga > Uninstall**. The uninstaller stops Yosuga first and removes the program files, the shortcuts and the `PATH` entry it added. It keeps `data` (your database), `config` and `logs`, so a later installation into the same folder continues with the same data. Delete those folders yourself only if you want to remove the data permanently.
+For an unattended installation, run `msiexec /i Yosuga-<version>-win-x64.msi /qn`. Optional properties: `INSTALLFOLDER=<folder>` (first installation only), `YOSUGA_STARTUP=0` and `YOSUGA_PATH=0` to turn the options off.
+
+Uninstall from Windows **Settings > Apps > Installed apps > Yosuga > Uninstall**. The uninstaller stops Yosuga first and removes the program files (including versions added by Tray updates), the shortcut, the sign-in registration and the `PATH` entry it added. It keeps `data` (your database), `config` and `logs`, so a later installation into the same folder continues with the same data. Delete those folders yourself only if you want to remove the data permanently.
 
 ### Binary Archive
 
-The release ZIP files (`Yosuga-<version>-win-x64.zip`) are update packages for the Tray update function. They are not a standalone installation; install with the installer.
+The release ZIP files (`Yosuga-<version>-win-x64.zip`) are update packages for the Tray update function. They are not a standalone installation; install with the MSI.
 
 ### Source Build
 

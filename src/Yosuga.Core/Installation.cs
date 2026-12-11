@@ -22,9 +22,9 @@ public static class Installation
 
     /// <summary>
     /// Called by setup after it copies a version. The uninstaller removes every version folder but keeps config,
-    /// so a reinstall can find install-state.json naming a version that no longer exists. When no update is in
-    /// progress, the state is pointed at the version setup installed (bin\initial-version.txt).
-    /// Returns true when the state was changed.
+    /// so a reinstall can find install-state.json naming a version that no longer exists; an upgrade finds the
+    /// older version it replaces. When no update is in progress, the state is pointed at the version setup
+    /// installed (bin\initial-version.txt). Returns true when the state was changed.
     /// </summary>
     public static bool AdoptInstalledVersion(string root)
     {
@@ -37,16 +37,32 @@ public static class Installation
         var state = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ??
             throw new InvalidOperationException("INSTALL_STATE_INVALID");
         var current = state["current_version"]?.GetValue<string>();
-        if (current is not null && Version.TryParse(current, out var known) && known.ToString() == current &&
-            Directory.Exists(Path.Combine(root, "app", current)))
-            return false;
+        Version? known = null;
+        var currentExists = current is not null && Version.TryParse(current, out known) &&
+            known.ToString() == current && Directory.Exists(Path.Combine(root, "app", current));
+        // An existing newer version (installed by a Tray update) keeps running.
+        if (currentExists && known! >= parsed) return false;
         var stage = state["update"]?["stage"]?.GetValue<string>();
         if (stage is not (null or "Idle" or "Staged")) return false;
         state["current_version"] = installed;
-        state["previous_version"] = null;
+        // An upgrade keeps the version it replaced for rollback; a gone version cannot be returned to.
+        state["previous_version"] = currentExists ? current : null;
         state["update"] = new JsonObject { ["stage"] = "Idle" };
         StateFile.Write(path, state);
         return true;
+    }
+
+    /// <summary>
+    /// Called by the uninstaller: removes every version folder (Tray updates add ones the installer does not know)
+    /// and the update work folder. config, data and logs are kept.
+    /// </summary>
+    public static void RemoveProgramVersions(string root)
+    {
+        foreach (var name in new[] { "app", "updates" })
+        {
+            var path = Path.Combine(root, name);
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
     }
 
     public static string ResolveApplication(string root, string filename)

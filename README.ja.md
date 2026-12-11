@@ -6,7 +6,7 @@ Yosugaは、構造化されたデータ（型付きのFieldを持つRecordを集
 
 ## Getting Started
 
-1. `Yosuga-<version>-win-x64-setup.exe` を実行し、「Start Yosuga when I sign in」と「Add Yosuga to my user PATH」の2つのオプションを選んだままにします。
+1. `Yosuga-<version>-win-x64.msi` を実行し、「Start Yosuga when I sign in」と「Add Yosuga to my user PATH」の2つのオプションを選んだままにします。
 2. セットアップが終わると、タスクバーの通知領域にYosugaのアイコンが表示され、サーバーが起動します。アイコンの点が緑なら稼働中です。
 3. アイコンを右クリックして **管理画面を開く** を選ぶか、アイコンをダブルクリックします。`http://127.0.0.1:18765/` で管理画面が開きます。
 4. Collectionを追加し、Fieldを追加してから、表の中で直接Recordを追加・編集します。
@@ -22,16 +22,18 @@ Yosugaは、構造化されたデータ（型付きのFieldを持つRecordを集
 | --- | --- |
 | 既定の導入先 | `%LOCALAPPDATA%\Yosuga`（セットアップで別のフォルダーを選べます） |
 | スタートメニュー | `Yosuga` |
-| オプション「Start Yosuga when I sign in」 | スタートアップフォルダーに `Yosuga` を追加します |
+| オプション「Start Yosuga when I sign in」 | Windowsへのサインイン時にYosugaを起動するよう登録します（`HKCU\...\Run`） |
 | オプション「Add Yosuga to my user PATH」 | ユーザーの `PATH` に `<導入先>\bin` を追加し、新しいターミナルで `yosuga` を使えるようにします |
 
-すでにYosugaが入っているフォルダーへのセットアップは拒否されます。新しい版へはTrayの更新メニューで移行します（[更新](#更新)を参照）。
+新しい版へは、Trayの更新メニュー（[更新](#更新)を参照）か、新しい版のMSIの実行で移行します。MSIはYosugaを停止し、同じフォルダーのプログラムファイルを入れ替え、2つのオプションの選択を引き継ぎます。新しい版の上に古い版のMSIは導入できません。
 
-削除はWindowsの **設定 > アプリ > インストールされているアプリ > Yosuga > アンインストール** から行います。アンインストーラーは先にYosugaを停止し、プログラムファイル、ショートカット、追加した `PATH` を削除します。`data`（データベース）、`config`、`logs` は残すため、同じフォルダーへ再導入すると同じデータで続けられます。データを完全に消したい場合だけ、これらのフォルダーをご自身で削除してください。
+画面を出さずに導入する場合は `msiexec /i Yosuga-<version>-win-x64.msi /qn` を実行します。指定できるプロパティ：`INSTALLFOLDER=<フォルダー>`（初回の導入のみ）、オプションを外す `YOSUGA_STARTUP=0`・`YOSUGA_PATH=0`。
+
+削除はWindowsの **設定 > アプリ > インストールされているアプリ > Yosuga > アンインストール** から行います。アンインストーラーは先にYosugaを停止し、プログラムファイル（Trayの更新で追加した版を含む）、ショートカット、サインイン時の起動の登録、追加した `PATH` を削除します。`data`（データベース）、`config`、`logs` は残すため、同じフォルダーへ再導入すると同じデータで続けられます。データを完全に消したい場合だけ、これらのフォルダーをご自身で削除してください。
 
 ### Binary Archive
 
-リリースのZIPファイル（`Yosuga-<version>-win-x64.zip`）は、Trayの更新機能が使う更新パッケージです。単独では導入できないため、インストーラーで導入してください。
+リリースのZIPファイル（`Yosuga-<version>-win-x64.zip`）は、Trayの更新機能が使う更新パッケージです。単独では導入できないため、MSIで導入してください。
 
 ### Source Build
 

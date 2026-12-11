@@ -1,8 +1,9 @@
 param(
-    [Parameter(Mandatory)][string]$Iscc,
     # a.b.c.d (common versioning rule): the installer, the app folder and the executables all carry this version.
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')][string]$Version = '1.0.0.0',
-    [string]$ReleasePublicKey
+    [string]$ReleasePublicKey,
+    # WiX Toolset command (dotnet tool "wix").
+    [string]$Wix = 'wix'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,10 +24,13 @@ try {
     dotnet publish src/Yosuga.StdioProxy -c Release -r win-x64 --self-contained -o $bin "-p:Version=$Version"
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'yosuga.cmd') -Destination $bin
     Set-Content -Path (Join-Path $bin 'initial-version.txt') -Value $Version -Encoding ascii
-    $arguments = @("/DAppVersion=$Version", "/DPayload=$out", "/O$out")
-    if ($ReleasePublicKey) { $arguments += "/DReleasePublicKey=$ReleasePublicKey" }
-    & $Iscc @arguments (Join-Path $PSScriptRoot 'Yosuga.iss')
-    Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $out "Yosuga-$Version-win-x64-setup.exe")
+    $msi = Join-Path $out "Yosuga-$Version-win-x64.msi"
+    $arguments = @('build', (Join-Path $PSScriptRoot 'Package.wxs'), '-arch', 'x64', '-ext', 'WixToolset.UI.wixext',
+        '-d', "ProductVersion=$Version", '-d', "Payload=$out", '-o', $msi)
+    if ($ReleasePublicKey) { $arguments += @('-d', "ReleasePublicKey=$ReleasePublicKey") }
+    & $Wix @arguments
+    Remove-Item -LiteralPath ([IO.Path]::ChangeExtension($msi, '.wixpdb')) -ErrorAction SilentlyContinue
+    Get-FileHash -Algorithm SHA256 -LiteralPath $msi
 } finally {
     Pop-Location
 }
