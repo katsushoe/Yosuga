@@ -22,7 +22,7 @@ Requirements: Windows 10 or 11 (x64). No administrator rights are needed; Yosuga
 | --- | --- |
 | Default folder | `%LOCALAPPDATA%\Yosuga` (you can choose another folder in setup) |
 | Start menu | `Yosuga` |
-| Option "Start Yosuga when I sign in" | Registers Yosuga to start when you sign in to Windows (`HKCU\...\Run`) |
+| Option "Start Yosuga when I sign in" | Registers a Task Scheduler task `Yosuga-<your SID>` that starts Yosuga when you sign in to Windows. To turn it off later, disable that task in Task Scheduler |
 | Option "Add Yosuga to my user PATH" | Adds `<install folder>\bin` to your user `PATH`, so `yosuga` works in new terminals |
 
 To move to a newer version, use the Tray update menu (see [Updates](#updates)), or run the MSI of the newer version: it stops Yosuga, replaces the program files in the same folder and keeps your choices for the two options. Installing an older MSI over a newer one is refused.

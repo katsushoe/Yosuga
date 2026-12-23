@@ -8,6 +8,9 @@
     <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="A newer version of Yosuga is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <!-- Always install every file. By default MSI skips files whose installed copy has a higher file version, and the
+         upgrade then removes that copy with the old product: a package with an older .NET runtime would lose files. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
 
     <Icon Id="YosugaIcon" SourceFile="$(sys.SOURCEFILEDIR)..\assets\yosuga.ico" />
     <Property Id="ARPPRODUCTICON" Value="YosugaIcon" />
@@ -73,10 +76,6 @@
         <Shortcut Id="StartMenuYosuga" Directory="ProgramMenuFolder" Name="Yosuga" Target="[BinFolder]Yosuga.StdioProxy.exe"
                   Arguments="--delegate tray" WorkingDirectory="BinFolder" Icon="YosugaIcon" Show="minimized" />
       </Component>
-      <Component Id="StartAtSignIn" Guid="FCB56BA7-1361-454B-B8C9-0FC294B5D284" Condition="YOSUGA_STARTUP = &quot;1&quot;">
-        <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Yosuga" Type="string"
-                       Value="&quot;[BinFolder]Yosuga.StdioProxy.exe&quot; --delegate tray" KeyPath="yes" />
-      </Component>
       <Component Id="UserPath" Guid="8D9F5BC7-5E81-43D1-81C0-A2FC9D1AD2C1" Condition="YOSUGA_PATH = &quot;1&quot;">
         <RegistryValue Root="HKCU" Key="Software\Akatsukisoft\Yosuga" Name="PathEntry" Type="string" Value="[BinFolder]" KeyPath="yes" />
         <Environment Id="UserPathEntry" Name="PATH" Value="[BinFolder]" Action="set" Part="last" System="no" />
@@ -105,7 +104,6 @@
       <ComponentRef Id="InstallLocation" />
       <ComponentRef Id="UserFolders" />
       <ComponentRef Id="StartMenuShortcut" />
-      <ComponentRef Id="StartAtSignIn" />
       <ComponentRef Id="UserPath" />
       <?ifdef ReleasePublicKey ?>
       <ComponentRef Id="ReleasePublicKey" />
@@ -128,6 +126,16 @@
     <CustomAction Id="RemoveProgramVersions" Directory="BinFolder"
                   ExeCommand="&quot;[BinFolder]Yosuga.StdioProxy.exe&quot; --remove-program-versions"
                   Execute="deferred" Impersonate="yes" Return="check" />
+    <!-- Start at sign-in with a logon task: the Run key depends on Explorer, which may fail during sign-in. -->
+    <CustomAction Id="RegisterStartup" Directory="BinFolder"
+                  ExeCommand="&quot;[BinFolder]Yosuga.StdioProxy.exe&quot; --register-startup"
+                  Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="UnregisterStartup" Directory="BinFolder"
+                  ExeCommand="&quot;[BinFolder]Yosuga.StdioProxy.exe&quot; --unregister-startup"
+                  Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="UnregisterStartupOnUninstall" Directory="BinFolder"
+                  ExeCommand="&quot;[BinFolder]Yosuga.StdioProxy.exe&quot; --unregister-startup"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
     <CustomAction Id="StartTray" Directory="BinFolder"
                   ExeCommand="&quot;[BinFolder]Yosuga.StdioProxy.exe&quot; --delegate tray"
                   Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
@@ -137,6 +145,13 @@
       <Custom Action="AdoptInstalledVersion" After="InstallFiles" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="RemoveProgramVersions" Before="RemoveFiles"
               Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="UnregisterStartupOnUninstall" Before="RemoveProgramVersions"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <!-- Last, so that a failed installation does not leave the task behind. -->
+      <Custom Action="RegisterStartup" Before="InstallFinalize"
+              Condition="NOT REMOVE~=&quot;ALL&quot; AND YOSUGA_STARTUP = &quot;1&quot;" />
+      <Custom Action="UnregisterStartup" Before="InstallFinalize"
+              Condition="NOT REMOVE~=&quot;ALL&quot; AND NOT YOSUGA_STARTUP = &quot;1&quot;" />
     </InstallExecuteSequence>
     <!-- The execute sequence runs in the installer service; start the Tray from the UI side so it reaches the desktop. -->
     <InstallUISequence>

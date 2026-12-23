@@ -82,7 +82,7 @@ internal sealed class TrayContext : ApplicationContext
             {
                 initialCheck = false;
                 _ = CheckUpdateAsync(manual: false);
-                // Launched at logon from the Startup folder: bring the server up (no-op when it is running).
+                // Launched at logon by the startup task: bring the server up (no-op when it is running).
                 await UpdateAsync("start");
                 return;
             }
