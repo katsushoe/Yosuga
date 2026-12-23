@@ -16,7 +16,7 @@ All files are under the installation folder (default `%LOCALAPPDATA%\Yosuga`, wr
 | `config\update.lock` | Lock file used while an update, restore or recovery runs |
 | `data\yosuga.db` | Your data (SQLite). `yosuga.db-wal` and `yosuga.db-shm` may exist next to it while the server runs |
 | `data\restore-*` | Database and state set aside by `yosuga restore` |
-| `logs` | Tray and server logs. `*.log` files older than 30 days are deleted when the Tray starts |
+| `logs` | Tray and server logs (`tray-<date>.log`, `server-<date>.log`; dates and times in UTC). They record errors and each start and exit with its reason; a start without an exit means that the process was terminated from outside. `*.log` files older than 30 days are deleted when the Tray starts |
 | `app\<version>` | Program files of the installed versions (the current and the previous one) |
 | `bin` | `yosuga.cmd` and `Yosuga.StdioProxy.exe` (the command and the MCP launcher) |
 

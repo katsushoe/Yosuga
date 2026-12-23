@@ -1,6 +1,6 @@
 param(
     # a.b.c.d (common versioning rule): the installer, the app folder and the executables all carry this version.
-    [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')][string]$Version = '1.0.0.1',
+    [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')][string]$Version = '1.0.0.2',
     [string]$ReleasePublicKey,
     # .NET runtime shipped with the product. Without it the installed SDK decides, and an older SDK ships an older,
     # unpatched runtime. Raise it to the latest 10.0 patch for every release.

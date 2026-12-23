@@ -31,6 +31,11 @@ internal static class InstalledServer
         {
             RunOwned(installRoot, sid.Value, generation);
         }
+        catch (Exception error)
+        {
+            Yosuga.Core.EventLog.Error(installRoot, "server", error);
+            throw;
+        }
         finally
         {
             mutex.ReleaseMutex();
@@ -66,9 +71,24 @@ internal static class InstalledServer
 
         var app = builder.Build();
         var lifecycle = app.Services.GetRequiredService<ServerLifecycle>();
-        app.Lifetime.ApplicationStarted.Register(lifecycle.Start);
-        app.Lifetime.ApplicationStopping.Register(() => _ = lifecycle.StopAsync());
-        app.Lifetime.ApplicationStopped.Register(lifecycle.MarkStopped);
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            lifecycle.Start();
+            Log($"Server started: version {typeof(InstalledServer).Assembly.GetName().Version}, pid {Environment.ProcessId}, port {port}");
+        });
+        app.Lifetime.ApplicationStopping.Register(() =>
+        {
+            // The stop command has already moved the lifecycle to Stopping; Ctrl+C and Windows signals have not.
+            var reason = lifecycle.State == ServerState.Stopping ? "stop command" : "signal from Windows or the console";
+            _ = lifecycle.StopAsync();
+            Log($"Server stopping: pid {Environment.ProcessId}, reason: {reason}");
+        });
+        app.Lifetime.ApplicationStopped.Register(() =>
+        {
+            lifecycle.MarkStopped();
+            Log($"Server stopped: pid {Environment.ProcessId}");
+        });
+        void Log(string text) => Yosuga.Core.EventLog.Info(installRoot, "server", text);
         app.Use(async (context, next) =>
         {
             if (context.Request.Host.Value != authority ||

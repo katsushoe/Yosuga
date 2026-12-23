@@ -60,8 +60,10 @@ internal static class Program
                 using var quit = new EventWaitHandle(false, EventResetMode.ManualReset, quitName);
                 ApplicationConfiguration.Initialize();
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+                TrayLog.Info(root, $"Tray started: version {typeof(Program).Assembly.GetName().Version}, pid {Environment.ProcessId}");
                 using var tray = new TrayContext(root, quit);
                 Application.Run(tray);
+                TrayLog.Info(root, $"Tray exited: pid {Environment.ProcessId}, reason: {tray.ExitReason}");
                 return 0;
             }
             finally
