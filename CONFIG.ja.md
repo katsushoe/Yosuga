@@ -16,7 +16,7 @@ Yosugaが導入先フォルダーで読み書きするファイルと、変更�
 | `config\update.lock` | 更新・復元・回復の実行中に使うロックファイル |
 | `data\yosuga.db` | データ（SQLite）。サーバーの稼働中は隣に `yosuga.db-wal` と `yosuga.db-shm` ができることがあります |
 | `data\restore-*` | `yosuga restore` が退避したデータベースと状態ファイル |
-| `logs` | Trayとサーバーのログ。30日より古い `*.log` はTrayの起動時に削除します |
+| `logs` | Trayとサーバーのログ（`tray-<日付>.log`、`server-<日付>.log`。日時はUTC）。エラーと、開始・終了とその理由を記録します。開始に対応する終了がない場合は、外部から強制終了されたことを示します。30日より古い `*.log` はTrayの起動時に削除します |
 | `app\<version>` | 導入されている版（現在の版と1つ前の版）のプログラムファイル |
 | `bin` | `yosuga.cmd` と `Yosuga.StdioProxy.exe`（コマンドとMCPの起動プログラム） |
 

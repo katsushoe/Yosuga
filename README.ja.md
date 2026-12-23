@@ -22,7 +22,7 @@ Yosugaは、構造化されたデータ（型付きのFieldを持つRecordを集
 | --- | --- |
 | 既定の導入先 | `%LOCALAPPDATA%\Yosuga`（セットアップで別のフォルダーを選べます） |
 | スタートメニュー | `Yosuga` |
-| オプション「Start Yosuga when I sign in」 | Windowsへのサインイン時にYosugaを起動するよう登録します（`HKCU\...\Run`） |
+| オプション「Start Yosuga when I sign in」 | Windowsへのサインイン時にYosugaを起動するタスク `Yosuga-<ご自身のSID>` を、タスク スケジューラに登録します。後からやめるときは、タスク スケジューラでこのタスクを無効にします |
 | オプション「Add Yosuga to my user PATH」 | ユーザーの `PATH` に `<導入先>\bin` を追加し、新しいターミナルで `yosuga` を使えるようにします |
 
 新しい版へは、Trayの更新メニュー（[更新](#更新)を参照）か、新しい版のMSIの実行で移行します。MSIはYosugaを停止し、同じフォルダーのプログラムファイルを入れ替え、2つのオプションの選択を引き継ぎます。新しい版の上に古い版のMSIは導入できません。

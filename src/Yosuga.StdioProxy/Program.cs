@@ -32,14 +32,20 @@ if (OperatingSystem.IsWindows() && args is ["--delegate", var target, .. var for
     }
 }
 
-if (args is [var setupStep] && setupStep is "--adopt-installed-version" or "--remove-program-versions")
+if (OperatingSystem.IsWindows() && args is [var setupStep] && setupStep is "--adopt-installed-version" or
+    "--remove-program-versions" or "--register-startup" or "--unregister-startup")
 {
-    // Run by the installer; see Installation.AdoptInstalledVersion and Installation.RemoveProgramVersions.
+    // Run by the installer; see Installation.AdoptInstalledVersion, Installation.RemoveProgramVersions and StartupTask.
     try
     {
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
-        if (setupStep == "--adopt-installed-version") Installation.AdoptInstalledVersion(root);
-        else Installation.RemoveProgramVersions(root);
+        switch (setupStep)
+        {
+            case "--adopt-installed-version": Installation.AdoptInstalledVersion(root); break;
+            case "--remove-program-versions": Installation.RemoveProgramVersions(root); break;
+            case "--register-startup": StartupTask.Register(root); break;
+            case "--unregister-startup": StartupTask.Unregister(); break;
+        }
         return 0;
     }
     catch (Exception ex)

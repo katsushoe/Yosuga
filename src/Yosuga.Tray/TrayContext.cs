@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using Yosuga.Core;
 using Timer = System.Windows.Forms.Timer;
 
@@ -37,6 +38,9 @@ internal sealed class TrayContext : ApplicationContext
     private bool checkingUpdate;
     private ReleaseClient.AvailableRelease? available;
 
+    /// <summary>Why the message loop ended; the default means that nothing in the Tray asked for it.</summary>
+    internal string ExitReason { get; private set; } = "message loop ended from outside";
+
     internal TrayContext(string root, EventWaitHandle quit)
     {
         this.root = root;
@@ -65,7 +69,7 @@ internal sealed class TrayContext : ApplicationContext
         serverMenu.DropDownItems.AddRange([new ToolStripLabel("Yosuga"), statusItem, new ToolStripSeparator(),
             statusCheckItem, startItem, stopItem, pauseItem, resumeItem]);
         var exitItem = new ToolStripMenuItem("終了");
-        exitItem.Click += (_, _) => ExitThread();
+        exitItem.Click += (_, _) => Exit("Exit menu");
         menu.Items.AddRange([webItem, logsItem, settingsItem, checkItem, downloadItem, applyItem, aboutItem,
             new ToolStripSeparator(), serverMenu, new ToolStripSeparator(), exitItem]);
         notification = new NotifyIcon { ContextMenuStrip = menu, Visible = true };
@@ -77,18 +81,32 @@ internal sealed class TrayContext : ApplicationContext
         var initialCheck = true;
         timer.Tick += async (_, _) =>
         {
-            if (quit.WaitOne(0)) { ExitThread(); return; }
+            if (quit.WaitOne(0)) { Exit("shutdown request (installer or --shutdown)"); return; }
             if (initialCheck)
             {
                 initialCheck = false;
                 _ = CheckUpdateAsync(manual: false);
-                // Launched at logon from the Startup folder: bring the server up (no-op when it is running).
+                // Launched at logon by the startup task: bring the server up (no-op when it is running).
                 await UpdateAsync("start");
                 return;
             }
             await UpdateAsync();
         };
         timer.Start();
+        SystemEvents.SessionEnding += OnSessionEnding;
+    }
+
+    private void Exit(string reason)
+    {
+        ExitReason = reason;
+        ExitThread();
+    }
+
+    // Windows may end the process before the message loop returns, so this is written at once.
+    private void OnSessionEnding(object sender, SessionEndingEventArgs args)
+    {
+        ExitReason = $"Windows session ending ({args.Reason})";
+        TrayLog.Info(root, $"Windows session ending: {args.Reason}");
     }
 
     private async Task UpdateAsync(string? command = null, bool refresh = false)
@@ -113,7 +131,11 @@ internal sealed class TrayContext : ApplicationContext
                 Display("Starting");
             }
             if (command == "stop") ForgetProcess();
-            if (command is not null) await server.SendAsync(command, closing.Token);
+            if (command is not null)
+            {
+                TrayLog.Info(root, $"Server command: {command}");
+                await server.SendAsync(command, closing.Token);
+            }
             var status = await server.SendAsync("status", closing.Token);
             if (status.State == "Stopping") ForgetProcess();
             if (status.ProcessId is { } pid && observed?.Id != pid && status.State != "Stopping")
@@ -121,6 +143,7 @@ internal sealed class TrayContext : ApplicationContext
             if (status.State == "Stopped" && observed is { HasExited: true } previous)
             {
                 var failed = previous.ExitCode != 0;
+                TrayLog.Info(root, $"Server exited: pid {previous.Id}, exit code {previous.ExitCode}");
                 ForgetProcess();
                 if (failed && await RestartAsync())
                 {
@@ -336,7 +359,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             timer.Stop();
             updater.HandOff();
-            ExitThread();
+            Exit("applying an update");
         }
         catch (Exception error)
         {
@@ -504,6 +527,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (disposing)
         {
+            SystemEvents.SessionEnding -= OnSessionEnding;
             ForgetProcess();
             notification.Dispose();
             icon?.Dispose();

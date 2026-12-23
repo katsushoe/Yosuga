@@ -25,8 +25,18 @@ function Invoke-Msi([string[]]$Arguments, [string]$Name) {
     if ($process.ExitCode) { throw "msiexec $Name exit $($process.ExitCode) (log: $log)" }
 }
 
-function Invoke-Setup([string]$Path, [string]$Name) {
-    Invoke-Msi @('/i', "`"$Path`"", "INSTALLFOLDER=`"$root\`"", 'YOSUGA_STARTUP=0', 'YOSUGA_PATH=0') $Name
+function Invoke-Setup([string]$Path, [string]$Name, [string[]]$Options = @()) {
+    Invoke-Msi (@('/i', "`"$Path`"", "INSTALLFOLDER=`"$root\`"", 'YOSUGA_PATH=0') + $Options) $Name
+}
+
+# The option "Start Yosuga when I sign in" is a logon task of the current user.
+function Assert-StartupTask([bool]$Expected) {
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $task = Get-ScheduledTask -TaskName "Yosuga-$sid" -ErrorAction SilentlyContinue
+    if ([bool]$task -ne $Expected) { throw "Startup task: expected $Expected" }
+    if ($task -and ($task.Actions[0].Execute -ne $launcher -or $task.Actions[0].Arguments -ne '--delegate tray')) {
+        throw 'The startup task does not start this installation'
+    }
 }
 
 function Invoke-Control([string]$Verb, [string]$ExpectedState) {
@@ -46,7 +56,7 @@ function Assert-Collection {
     }
 }
 
-Invoke-Setup $msiPath 'install'
+Invoke-Setup $msiPath 'install' 'YOSUGA_STARTUP=0'
 $installed = $true
 $launcher = Join-Path $root 'bin\Yosuga.StdioProxy.exe'
 $settings = Join-Path $root 'config\settings.json'
@@ -57,6 +67,7 @@ try {
         (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Yosuga -ErrorAction SilentlyContinue)) {
         throw 'Install created unexpected folders or options'
     }
+    Assert-StartupTask $false
     [IO.File]::WriteAllText($settings, (@{ server = @{ port = $port } } | ConvertTo-Json -Compress))
     Invoke-Control 'start'
     Invoke-Control 'status' 'Running'
@@ -81,8 +92,9 @@ try {
     $kept.current_version = '0.9.0.0'
     [IO.File]::WriteAllText($state, ($kept | ConvertTo-Json -Depth 5 -Compress))
 
-    Invoke-Setup $msiPath 'reinstall'
+    Invoke-Setup $msiPath 'reinstall' 'YOSUGA_STARTUP=1'
     $installed = $true
+    Assert-StartupTask $true
     Invoke-Control 'start'
     if ((Read-State).database_instance_id -ne $before) { throw 'Reinstall did not preserve database identity' }
     $version = (Get-Content -LiteralPath (Join-Path $root 'bin\initial-version.txt') -Raw).Trim()
@@ -95,6 +107,8 @@ try {
         # nothing to roll back to.
         Invoke-Setup (Resolve-Path -LiteralPath $UpgradeMsi).Path 'upgrade'
         $msiPath = (Resolve-Path -LiteralPath $UpgradeMsi).Path
+        # The upgrade keeps the previous choice.
+        Assert-StartupTask $true
         Invoke-Control 'start'
         $upgraded = (Get-Content -LiteralPath (Join-Path $root 'bin\initial-version.txt') -Raw).Trim()
         $after = Read-State
@@ -104,7 +118,10 @@ try {
         Assert-Collection
         $result += ', upgrade'
     }
-    $result
+    Invoke-Msi @('/x', "`"$msiPath`"") 'final-uninstall'
+    $installed = $false
+    Assert-StartupTask $false
+    $result + ', startup task'
 } finally {
     if ($installed) { Invoke-Msi @('/x', "`"$msiPath`"") 'cleanup' }
 }
